@@ -2,11 +2,12 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './styles.css';
 import {
   configured, sb, ensureSession, isModerator, moderatorLogin, logout,
-  benchesInBbox, nearestBench, nearestBenchFar, listReports, sendReport, moderate, photoUrl,
+  benchesInBbox, nearestBench, nearestBenchFar, listReports, sendReport, moderate, deletePhoto, photoUrl,
 } from './api.js';
 import { createMap, MIN_BENCH_ZOOM } from './map.js';
 import { Camera, getFix, watchPosition, haversine, maxGap } from './capture.js';
 import { t, tv, lang, applyStatic, errText, fmtNumber, fmtDate } from './i18n.js';
+import { preloadDetector, autoBlurFaces, attachBrush } from './privacy.js';
 import CITIES from '../cities.json';
 
 const $ = s => document.querySelector(s);
@@ -184,7 +185,9 @@ const when = d0 => {
   const d = (Date.now() - new Date(d0)) / 6e4;
   return d < 1 ? t('time.now') : d < 60 ? t('time.min', { n: Math.round(d) }) : d < 1440 ? t('time.h', { n: Math.round(d / 60) }) : fmtDate(d0);
 };
-const thumb = r => `<img data-photo="${esc(r.photo_path)}" alt="${t('photo.alt')}">`;
+const thumb = r => (r.photo_path
+  ? `<img data-photo="${esc(r.photo_path)}" alt="${t('photo.alt')}">`
+  : `<div class="nophoto">${t('photo.deleted')}</div>`);
 async function fillPhotos(root) {
   for (const img of root.querySelectorAll('img[data-photo]')) {
     const u = await photoUrl(img.dataset.photo);
@@ -209,7 +212,10 @@ function drawPanel() {
         <div class="hint tight">${t('panel.meta', { when: when(r.created_at), acc: Math.round(r.accuracy), gap: Math.round(r.gap_m ?? 0) })}</div>
         ${r.note ? `<div>${esc(r.note)}</div>` : ''}
         <div class="row"><button class="btn" data-act="goto" data-id="${r.id}">${t('panel.show')}</button>
-        ${mod && r.status === 'verifica' ? `<button class="btn pri" data-act="mod" data-s="verificata" data-id="${r.id}">${t('panel.approve')}</button><button class="btn red" data-act="mod" data-s="scartata" data-id="${r.id}">${t('panel.reject')}</button>` : ''}</div>
+        ${mod && r.status === 'verifica' ? `<button class="btn pri" data-act="mod" data-s="verificata" data-del="1" data-id="${r.id}">${t('panel.approveDel')}</button>
+          <button class="btn" data-act="mod" data-s="verificata" data-id="${r.id}">${t('panel.approve')}</button>
+          <button class="btn red" data-act="mod" data-s="scartata" data-del="1" data-id="${r.id}">${t('panel.reject')}</button>` : ''}
+        ${mod && r.status === 'verificata' && r.photo_path ? `<button class="btn red" data-act="delphoto" data-id="${r.id}">${t('panel.delPhoto')}</button>` : ''}</div>
       </div></div>`).join('') : `<p class="empty">${t('panel.empty')}</p>`}
     <div class="note">
       ${isAnon
@@ -272,13 +278,18 @@ function start(type, bench = null) {
 
 async function photoStep() {
   F.photo = null;
+  F.canvas = null;
+  preloadDetector();
   modal(`<div class="step">${t('step', { i: 1, n: steps() })}</div>
     <h2>${t(F.bench ? 'photo.titleBench' : 'photo.titleNew')}</h2>
-    <div class="cam"><video id="video" playsinline muted></video><img id="preview" alt="${t('photo.taken')}" hidden></div>
+    <p class="hint tight">${t('photo.frameHint')}</p>
+    <div class="cam" id="cam"><video id="video" playsinline muted></video><div class="frame" aria-hidden="true"></div></div>
     <p class="hint" id="gpsMsg">${t('gps.searching')}</p>
-    <div class="row" id="camBtns"><button class="btn amb big" id="shoot" data-act="shoot" disabled>${t('btn.shoot')}</button></div>`);
-  F.fixP = getFix({ onUpdate: acc => { const m = $('#gpsMsg'); if (m) m.textContent = t('gps.found', { acc }); } });
-  F.fixP.catch(() => {});
+    <div id="camBtns"><div class="row"><button class="btn amb big" id="shoot" data-act="shoot" disabled>${t('btn.shoot')}</button></div></div>`);
+  if (!F.fixP) {
+    F.fixP = getFix({ onUpdate: acc => { const m = $('#gpsMsg'); if (m) m.textContent = t('gps.found', { acc }); } });
+    F.fixP.catch(() => {});
+  }
   try {
     await cam.open($('#video'));
     $('#shoot').disabled = false;
@@ -287,19 +298,59 @@ async function photoStep() {
   }
 }
 
+// Dopo lo scatto: si tiene solo l'area dentro la cornice, si sfocano i volti in automatico
+// e l'utente può sfocare a mano targhe o persone rimaste visibili.
 async function shoot() {
-  const video = $('#video');
-  F.photo = await cam.shot(video);
+  const canvas = cam.grab($('#video'));
   cam.close();
-  const img = $('#preview');
-  img.src = URL.createObjectURL(F.photo);
-  img.hidden = false;
-  video.hidden = true;
-  $('#camBtns').innerHTML = `<button class="btn pri" data-act="photo-ok">${t('btn.next')}</button><button class="btn" data-act="reshoot">${t('btn.retake')}</button>`;
+  F.canvas = canvas;
+  F.undo = [];
+  F.brush = false;
+  canvas.className = 'edit';
+  $('#cam').replaceChildren(canvas);
+  $('#camBtns').innerHTML = `
+    <p class="hint tight" id="blurMsg">${t('blur.searching')}</p>
+    <div class="row"><button class="btn" id="brushBtn" data-act="brush" aria-pressed="false">${t('blur.brush')}</button>
+      <button class="btn" id="undoBtn" data-act="undo" disabled>${t('blur.undo')}</button></div>
+    <div class="row"><button class="btn pri" id="okBtn" data-act="photo-ok" disabled>${t('btn.next')}</button>
+      <button class="btn" data-act="reshoot">${t('btn.retake')}</button></div>`;
+  const ctx = canvas.getContext('2d');
+  attachBrush(canvas, {
+    isOn: () => F?.brush,
+    onStart: () => {
+      F.undo.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      if (F.undo.length > 10) F.undo.shift();
+      $('#undoBtn').disabled = false;
+    },
+  });
+  let msg;
+  try {
+    const n = await autoBlurFaces(canvas);
+    msg = n ? t('blur.found', { n }) : t('blur.none');
+  } catch {
+    msg = t('blur.unavailable');
+  }
+  if (F?.canvas !== canvas) return; // l'utente ha chiuso o rifatto la foto nel frattempo
+  $('#blurMsg').textContent = `${msg} ${t('photo.checkHint')}`;
+  $('#okBtn').disabled = false;
+}
+
+function toggleBrush(btn) {
+  F.brush = !F.brush;
+  btn.setAttribute('aria-pressed', F.brush);
+  F.canvas.classList.toggle('brushing', F.brush);
+  if (F.brush) $('#blurMsg').textContent = t('blur.brushOn');
+}
+
+function undoBrush() {
+  const img = F.undo.pop();
+  if (img) F.canvas.getContext('2d').putImageData(img, 0, 0);
+  $('#undoBtn').disabled = !F.undo.length;
 }
 
 async function photoOk(btn) {
   btn.disabled = true;
+  F.photo = await new Promise(ok => F.canvas.toBlob(ok, 'image/jpeg', 0.82));
   btn.textContent = t('btn.waitGps');
   try {
     F.gps = await F.fixP;
@@ -417,7 +468,10 @@ document.addEventListener('click', async e => {
   else if (a === 'nearest') nearest(el);
   else if (a === 'problem') start(el.dataset.k, sheet.bench);
   else if (a === 'shoot') shoot();
-  else if (a === 'reshoot' || a === 'restart') photoStep();
+  else if (a === 'reshoot') photoStep();
+  else if (a === 'restart') { F.fixP = null; photoStep(); }
+  else if (a === 'brush') toggleBrush(el);
+  else if (a === 'undo') undoBrush();
   else if (a === 'photo-ok') photoOk(el);
   else if (a === 'pin-ok') pinOk(el);
   else if (a === 'pin-cancel') { exitPlace(); F = null; }
@@ -434,9 +488,19 @@ document.addEventListener('click', async e => {
     showTab(false);
     map.flyTo(r.lon, r.lat, 18);
     repSheet(r);
-  } else if (a === 'mod') {
-    el.disabled = true;
-    try { await moderate(el.dataset.id, el.dataset.s); refreshReports(); } catch (err) { toast(errText(err, 'send.fail')); el.disabled = false; }
+  } else if (a === 'mod' || a === 'delphoto') {
+    const r = reports.find(x => x.id === el.dataset.id);
+    if (!r) return;
+    for (const b of el.parentNode.querySelectorAll('button')) b.disabled = true;
+    try {
+      // Le foto delle segnalazioni scartate si cancellano sempre (data-del="1").
+      if (a === 'mod') await moderate(r.id, el.dataset.s);
+      if (a === 'delphoto' || el.dataset.del) await deletePhoto(r);
+      if (a === 'delphoto') toast(t('photo.delDone'));
+    } catch (err) {
+      toast(errText(err, 'mod.fail'));
+    }
+    refreshReports();
   } else if (a === 'logout') { await logout(); user = await ensureSession(); mod = false; refreshReports(); }
 });
 

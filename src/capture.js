@@ -71,15 +71,22 @@ export class Camera {
     await video.play();
   }
 
-  // Cattura un fotogramma, ridimensionato a max 1280 px. Il JPEG prodotto
-  // dal canvas non contiene dati EXIF.
-  shot(video, max = 1280) {
-    const k = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
+  // Cattura solo la parte dentro la cornice (frac = lato della cornice rispetto al riquadro
+  // visibile), ridimensionata a max 1280 px. Restituisce un canvas da ritoccare.
+  // Il JPEG che se ne ricava non contiene dati EXIF.
+  grab(video, frac = 0.84, max = 1280) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const cw = video.clientWidth || vw, ch = video.clientHeight || vh;
+    const s = Math.max(cw / vw, ch / vh); // il video è mostrato con object-fit: cover
+    const ox = (vw * s - cw) / 2, oy = (vh * s - ch) / 2;
+    const fw = cw * frac, fh = ch * frac, fx = (cw - fw) / 2, fy = (ch - fh) / 2;
+    const sx = (fx + ox) / s, sy = (fy + oy) / s, sw = fw / s, sh = fh / s;
+    const k = Math.min(1, max / Math.max(sw, sh));
     const c = document.createElement('canvas');
-    c.width = Math.round(video.videoWidth * k);
-    c.height = Math.round(video.videoHeight * k);
-    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
-    return new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.82));
+    c.width = Math.round(sw * k);
+    c.height = Math.round(sh * k);
+    c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
   }
 
   close() {

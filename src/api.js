@@ -81,6 +81,15 @@ export async function moderate(id, status) {
   if (error) throw error;
 }
 
+// Cancella la foto dallo Storage e la scollega dalla segnalazione (solo moderatori).
+export async function deletePhoto(report) {
+  if (!report.photo_path) return;
+  const { error: e1 } = await sb.storage.from('photos').remove([report.photo_path]);
+  if (e1) throw e1;
+  const { error: e2 } = await sb.from('reports').update({ photo_path: null }).eq('id', report.id);
+  if (e2) throw e2;
+}
+
 const urlCache = new Map();
 export async function photoUrl(path) {
   if (urlCache.has(path)) return urlCache.get(path);

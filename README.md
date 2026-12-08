@@ -74,7 +74,8 @@ Apri l'indirizzo sul telefono, accetta i permessi di **posizione** e **fotocamer
 
 ## Come funziona la segnalazione
 
-1. **Foto dal vivo**: la fotocamera si apre dentro l'app (`getUserMedia`). Non si possono caricare foto dalla galleria. Lo scatto viene ridotto a 1280 px e salvato senza dati EXIF.
+1. **Foto dal vivo**: la fotocamera si apre dentro l'app (`getUserMedia`). Non si possono caricare foto dalla galleria. Si salva solo l'area dentro la cornice di inquadratura, ridotta a max 1280 px e senza dati EXIF.
+   - **Privacy**: dopo lo scatto, sul telefono e prima di qualunque invio, i volti vengono sfocati in automatico (MediaPipe Face Detector, caricato da jsDelivr e Google la prima volta) e l'utente può sfocare con il dito targhe, persone e scritte. La sfocatura è una pixelatura a blocchi grandi, non reversibile. Il riconoscimento automatico è pensato per volti vicini o a media distanza: quelli molto piccoli possono sfuggire, per questo restano il pennello e la moderazione.
 2. **GPS**: mentre inquadri, l'app legge la posizione ad alta precisione. Oltre ±50 m rifiuta.
 3. **Segnaposto**: per una panchina nuova sposti la mappa finché il segnaposto è sulla panchina. Puoi allontanarti dal GPS al massimo di 30 m, o del doppio della precisione se il segnale è più incerto.
 4. **Doppioni**: se c'è già una panchina entro 12 m, l'app chiede "È questa?". Se sì, la segnalazione diventa una *conferma*.
@@ -108,6 +109,32 @@ L'import automatico del lunedì aggiorna tutte le città dell'elenco.
 - **Portami qui**: su ogni panchina apre le indicazioni a piedi in Apple Maps (iPhone) o Google Maps (Android e computer).
 - **Centra su di me**: pulsante con il mirino nei controlli in alto a destra.
 - **Bussola**: nei controlli in alto a destra; se ruoti la mappa con due dita, un tocco la riporta a nord.
+
+## Moderazione e foto
+
+Nella scheda **Moderazione** ogni segnalazione in attesa ha tre pulsanti:
+- **Approva e cancella foto**: la segnalazione diventa pubblica e la foto viene eliminata dallo Storage (meno spazio occupato, nessun dato personale conservato);
+- **Approva**: la segnalazione diventa pubblica e la foto resta (visibile a tutti);
+- **Scarta**: la segnalazione sparisce e la foto viene sempre eliminata.
+
+Sulle segnalazioni già approvate con foto c'è anche **Cancella foto**.
+Chi aveva già il database deve eseguire una volta `supabase/003-foto-e-notifiche.sql` nell'SQL Editor.
+
+## Riepilogo giornaliero via email
+
+Ogni mattina la GitHub Action **Riepilogo giornaliero ai moderatori** manda a ciascun moderatore un'email con le segnalazioni arrivate nelle ultime 24 ore (per città e tipo) e il totale da verificare. Se non è arrivato niente, non manda nulla.
+
+Configurazione (una volta):
+1. Crea un account gratuito su [resend.com](https://resend.com) (piano free: 100 email al giorno, 3.000 al mese).
+2. In Resend → **API Keys** → **Create API Key** (permesso *Sending access*), copia la chiave.
+3. Su GitHub → **Settings → Secrets and variables → Actions**:
+   - scheda **Secrets** → *New repository secret*: `RESEND_API_KEY` = la chiave;
+   - scheda **Variables** → *New repository variable*: `APP_URL` = l'indirizzo dell'app su Vercel.
+4. Prova: **Actions → Riepilogo giornaliero ai moderatori → Run workflow**, spuntando *Invia anche se non ci sono nuove segnalazioni*.
+
+**Mittente e destinatari.** Senza un dominio tuo, l'email parte da `onboarding@resend.dev`, l'indirizzo di prova di Resend, che consegna **solo all'email con cui hai creato l'account Resend**: va bene se il moderatore sei tu. Per scrivere anche agli altri moderatori:
+1. in Resend → **Domains** aggiungi un dominio tuo (es. `sosta.it`) e inserisci i record DNS che ti indica presso chi gestisce il dominio;
+2. su GitHub aggiungi la variabile `MAIL_FROM`, es. `Sosta <notifiche@sosta.it>`.
 
 ## Prima di aprirla al pubblico
 
@@ -150,10 +177,13 @@ index.html                 scheletro della pagina
 src/main.js                interfaccia e flusso di segnalazione
 src/map.js                 mappa MapLibre e livelli
 src/capture.js             fotocamera e GPS
+src/privacy.js             sfocatura automatica dei volti e pennello
+src/i18n.js                traduzioni (IT, FR, EN)
 src/api.js                 chiamate a Supabase
 src/styles.css             stile
 public/                    icone, manifest e service worker (installabilità)
 supabase/schema.sql        tabelle, regole di accesso, controlli antifrode, storage
 scripts/import-osm.mjs     caricamento panchine su Supabase
-.github/workflows/         import automatico settimanale
+.github/workflows/         import settimanale delle panchine e riepilogo giornaliero
+scripts/daily-digest.mjs   email di riepilogo ai moderatori
 ```
