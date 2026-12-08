@@ -72,7 +72,9 @@ export function createMap(el, { center, zoom, lang, loadBenches, onBench, onRepo
     map.addLayer({
       id: 'benches', type: 'circle', source: 'benches', minzoom: MIN_BENCH_ZOOM - 0.5,
       paint: {
-        'circle-color': '#1e4d3a',
+        // verde = ok · arancio = danneggiata · grigio = non più presente
+        'circle-color': ['match', ['get', 'state'], 'rotta', '#e07b00', 'rimossa', '#8f9893', '#1e4d3a'],
+        'circle-opacity': ['match', ['get', 'state'], 'rimossa', 0.75, 1],
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 14, 3.5, 18, 8],
         'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5,
       },
@@ -106,7 +108,7 @@ export function createMap(el, { center, zoom, lang, loadBenches, onBench, onRepo
     try {
       const rows = await loadBenches([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
       for (const r of rows) benches.set(r.id, r);
-      map.getSource('benches').setData(fc(rows.map(r => point(r.lon, r.lat, { id: r.id }))));
+      map.getSource('benches').setData(fc(rows.map(r => point(r.lon, r.lat, { id: r.id, state: r.state || '' }))));
     } catch (e) {
       console.error('Caricamento panchine non riuscito', e);
     }
@@ -131,6 +133,7 @@ export function createMap(el, { center, zoom, lang, loadBenches, onBench, onRepo
   return {
     setReports,
     rememberBench: b => benches.set(b.id, b),
+    reload: () => refresh(),
     center: () => { const c = map.getCenter(); return [c.lng, c.lat]; },
     flyTo: (lon, lat, zoom = 18) => map.flyTo({ center: [lon, lat], zoom, speed: 1.6 }),
     jumpTo: (lon, lat, zoom = 19) => map.jumpTo({ center: [lon, lat], zoom }),
