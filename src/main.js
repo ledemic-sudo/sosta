@@ -173,7 +173,8 @@ async function refreshReports() {
   } catch (e) {
     console.error(e);
   }
-  map.setReports(reports);
+  // Le nuove panchine ormai presenti in OSM compaiono già come panchine OSM: niente doppioni.
+  map.setReports(reports.filter(r => !r.merged_bench_id));
   const pending = reports.filter(r => r.status === 'verifica' && (mod || r.user_id === user?.id)).length;
   $('#nPend').textContent = pending;
   $('#nPend').hidden = !pending;
@@ -208,7 +209,7 @@ function drawPanel() {
     ${mod ? `<div class="stats"><div><b>${count('verifica')}</b><span>${t('panel.toReview')}</span></div><div><b>${count('verificata')}</b><span>${t('panel.verified')}</span></div></div>` : ''}
     ${list.length ? list.map(r => `
       <div class="rep">${thumb(r)}<div>
-        <span class="tag t-${r.status}">${t('status.' + r.status)}</span><b>${t('type.' + r.type)}</b>
+        <span class="tag t-${r.status}">${t('status.' + r.status)}</span>${r.merged_bench_id ? `<span class="tag t-verificata">${t('status.merged')}</span>` : ''}<b>${t('type.' + r.type)}</b>
         <div class="hint tight">${t('panel.meta', { when: when(r.created_at), acc: Math.round(r.accuracy), gap: Math.round(r.gap_m ?? 0) })}</div>
         ${r.note ? `<div>${esc(r.note)}</div>` : ''}
         <div class="row"><button class="btn" data-act="goto" data-id="${r.id}">${t('panel.show')}</button>
@@ -237,20 +238,31 @@ function sheet(html) {
 
 const kv = (k, v) => (v != null && v !== '' ? `<dt>${t(k)}</dt><dd>${esc(tv(v))}</dd>` : '');
 
+// Azioni proposte in base all'ultimo stato verificato della panchina.
+function benchActions(state) {
+  const btn = (k, label, cls = '') => `<button class="btn ${cls}" data-act="problem" data-k="${k}">${t(label)}</button>`;
+  if (state === 'rimossa') return btn('conferma', 'act.back', 'pri') + btn('rotta', 'act.backDamaged');
+  if (state === 'rotta') return btn('conferma', 'act.repaired', 'pri') + btn('rimossa', 'act.gone');
+  return btn('rotta', 'act.damaged', 'amb') + btn('rimossa', 'act.gone') + btn('conferma', 'act.still');
+}
+
 function benchSheet(b, { nearest = false } = {}) {
   if (!b) return;
+  // Panchina nata da una segnalazione verificata (non ancora in OpenStreetMap)
+  const fromReport = b.source === 'report' || String(b.id).startsWith('r:');
   const fix = freshFix();
   const d = fix ? haversine([fix.lon, fix.lat], [b.lon, b.lat]) : null;
   if (!nearest) map.showRoute(fix ? [fix.lon, fix.lat] : null, [b.lon, b.lat]);
   sheet(`<h3>${t(nearest ? 'bench.nearest' : 'bench.title')}</h3>
+    ${b.state === 'rotta' || b.state === 'rimossa' ? `<div class="state state-${b.state}">${t('state.' + b.state)}</div>` : ''}
     ${d != null ? `<div class="dist">${t('bench.dist', { d: fmtDist(d), min: walkMin(d) })}</div>` : ''}
     <dl class="kv">
     ${kv('attr.backrest', b.backrest)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
-    <dt>${t('attr.source')}</dt><dd><a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></dd></dl>
-    <div class="row">${navLinks(b.lat, b.lon)}</div>
-    <div class="row"><button class="btn amb" data-act="problem" data-k="rotta">${t('act.damaged')}</button>
-    <button class="btn" data-act="problem" data-k="rimossa">${t('act.gone')}</button>
-    <button class="btn" data-act="problem" data-k="conferma">${t('act.still')}</button></div>`);
+    <dt>${t('attr.source')}</dt><dd>${fromReport
+      ? t('attr.sourceReport')
+      : `<a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`}</dd></dl>
+    ${b.state === 'rimossa' ? '' : `<div class="row">${navLinks(b.lat, b.lon)}</div>`}
+    ${fromReport ? '' : `<div class="row">${benchActions(b.state)}</div>`}`);
   sheet.bench = b;
 }
 
@@ -503,6 +515,7 @@ document.addEventListener('click', async e => {
       toast(errText(err, 'mod.fail'));
     }
     refreshReports();
+    map.reload(); // lo stato delle panchine (danneggiata / non più presente) può essere cambiato
   } else if (a === 'logout') { await logout(); user = await ensureSession(); mod = false; refreshReports(); }
 });
 
