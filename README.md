@@ -1,0 +1,135 @@
+# Sosta · mappa delle panchine pubbliche
+
+Web app installabile sul telefono che mostra le panchine pubbliche prese da **OpenStreetMap** e permette a chiunque di segnalarle con **foto dal vivo + GPS**, come quando si parcheggia un monopattino Lime. Le segnalazioni passano da una coda di moderazione prima di diventare pubbliche.
+
+- **Frontend**: Vite + MapLibre (tessere OpenFreeMap, gratuite e senza chiave)
+- **Backend**: Supabase (Postgres + PostGIS, Storage per le foto, login anonimo e via email)
+- **Dati**: import notturno da Overpass API con una GitHub Action
+- **Hosting**: Vercel (o Netlify)
+
+Tutto si fa **dal browser**: non serve installare nulla sul computer. Costo: zero, con i piani gratuiti.
+
+---
+
+## La guida in 6 passi (circa 30-40 minuti)
+
+### 1. Supabase: crea il database
+
+1. Vai su [supabase.com](https://supabase.com), crea un account e un **New project**. Come regione scegli quella europea più vicina (es. Paris o Frankfurt). Annota la password del database.
+2. Quando il progetto è pronto, apri **SQL Editor** → **New query**, incolla tutto il contenuto di `supabase/schema.sql` e premi **Run**. Deve rispondere "Success".
+3. Vai su **Authentication → Sign In / Providers**:
+   - attiva **Allow anonymous sign-ins** (chi segnala non deve registrarsi);
+   - lascia attivo **Email** (serve ai moderatori).
+4. Vai su **Project Settings → API Keys** e copia tre cose in un blocco note:
+   - **Project URL** (tipo `https://abcd1234.supabase.co`, la trovi anche in Project Settings → Data API);
+   - la chiave **pubblica**: `anon` (scheda *Legacy*) oppure `publishable`;
+   - la chiave **segreta**: `service_role` (scheda *Legacy*) oppure `secret`. ⚠️ Questa non va mai nel sito né condivisa.
+
+### 2. GitHub: carica il codice
+
+1. Crea un account su [github.com](https://github.com) e un **New repository** (es. `sosta`), privato o pubblico.
+2. Nella pagina del repository vuoto clicca **uploading an existing file** e trascina **il contenuto** di questa cartella (non la cartella stessa). Attenzione: la cartella `.github` è nascosta su Mac/Windows. Se non la vedi, mostra i file nascosti (Mac: `Cmd+Shift+.`) prima di trascinare. Poi **Commit changes**.
+3. Vai su **Settings → Secrets and variables → Actions → New repository secret** e crea:
+   - `SUPABASE_URL` = il Project URL;
+   - `SUPABASE_SERVICE_ROLE_KEY` = la chiave segreta.
+
+### 3. Importa le panchine
+
+1. Nel repository vai su **Actions**. Se chiede di abilitare i workflow, conferma.
+2. Scegli **Importa panchine da OSM** → **Run workflow**. Lascia `Paris` / `paris` e avvia.
+3. Dopo 1-3 minuti il pallino diventa verde. In Supabase, **Table Editor → benches** ora contiene le panchine di Parigi.
+
+Da qui in poi l'import gira da solo ogni notte: le panchine aggiunte o tolte su OSM si aggiornano.
+
+### 4. Vercel: pubblica il sito
+
+1. Vai su [vercel.com](https://vercel.com), entra con GitHub, **Add New → Project** e importa il repository.
+2. Il framework viene riconosciuto come **Vite**. Apri **Environment Variables** e aggiungi:
+   - `VITE_SUPABASE_URL` = il Project URL;
+   - `VITE_SUPABASE_ANON_KEY` = la chiave **pubblica** (anon/publishable).
+3. **Deploy**. Avrai un indirizzo tipo `https://sosta-xyz.vercel.app`.
+4. Torna in Supabase → **Authentication → URL Configuration**: in **Site URL** metti l'indirizzo Vercel, e aggiungilo anche in **Redirect URLs**. Serve perché il link di login via email riporti alla tua app.
+
+### 5. Diventa moderatore
+
+1. Apri l'app, vai nella scheda **Segnalazioni** → **Sei un moderatore? Accedi**, inserisci la tua email e apri il link che ricevi.
+2. In Supabase → **SQL Editor** esegui (con la tua email):
+   ```sql
+   insert into public.moderators (user_id)
+   select id from auth.users where email = 'tua@email.it';
+   ```
+3. Ricarica l'app: la scheda diventa **Moderazione**, con i pulsanti Approva / Scarta.
+
+### 6. Provala per strada
+
+Apri l'indirizzo sul telefono, accetta i permessi di **posizione** e **fotocamera**, poi:
+- **iPhone**: Safari → Condividi → *Aggiungi a Home*;
+- **Android**: Chrome → menu → *Installa app*.
+
+---
+
+## Come funziona la segnalazione
+
+1. **Foto dal vivo**: la fotocamera si apre dentro l'app (`getUserMedia`). Non si possono caricare foto dalla galleria. Lo scatto viene ridotto a 1280 px e salvato senza dati EXIF.
+2. **GPS**: mentre inquadri, l'app legge la posizione ad alta precisione. Oltre ±50 m rifiuta.
+3. **Segnaposto**: per una panchina nuova sposti la mappa finché il segnaposto è sulla panchina. Puoi allontanarti dal GPS al massimo di 30 m, o del doppio della precisione se il segnale è più incerto.
+4. **Doppioni**: se c'è già una panchina entro 12 m, l'app chiede "È questa?". Se sì, la segnalazione diventa una *conferma*.
+5. **Attributi**: schienale, posti, materiale, ombra e una nota facoltativa.
+6. **Moderazione**: la segnalazione resta *in verifica*. La vedono solo l'autore e i moderatori finché non viene approvata.
+
+Sulle panchine esistenti si può segnalare anche **"È danneggiata"**, **"Non c'è più"** o **"C'è ancora"**. Per farlo bisogna trovarsi vicino alla panchina.
+
+**I controlli valgono anche lato server.** Il database ripete la verifica della distanza GPS, della precisione e della cartella della foto. Impone anche un limite di 20 segnalazioni al giorno per utente. Chi aggira l'app non può quindi inserire dati falsi.
+
+## Cambiare o aggiungere una città
+
+- **Dati**: in **Actions → Importa panchine da OSM → Run workflow** metti il nome del comune come compare su OSM (es. `Roma`) e un codice (es. `roma`). Per l'import notturno automatico modifica i valori predefiniti in `.github/workflows/import-osm.yml`.
+- **Centro della mappa**: su Vercel aggiungi `VITE_CENTER_LON` e `VITE_CENTER_LAT` (es. Roma: `12.4964` e `41.9028`), poi rifai il deploy.
+
+## Prima di aprirla al pubblico
+
+- [ ] **Informativa privacy (GDPR)**: indica quali dati raccogli (foto, posizione, id anonimo), per quanto li tieni e chi è il titolare.
+- [ ] **Persone nelle foto**: la moderazione è il primo filtro. Valuta la sfocatura automatica di volti e targhe prima di pubblicare le foto.
+- [ ] **Anti-abuso**: in Supabase → Authentication → Attack Protection attiva il **CAPTCHA** (consigliato con gli accessi anonimi).
+- [ ] **Attribuzione OSM**: già presente nell'app ("© OpenStreetMap contributors"), non toglierla.
+- [ ] **Restituire i dati a OSM**: le segnalazioni verificate possono tornare su OpenStreetMap. Prima leggi le [Organised Editing Guidelines](https://wiki.openstreetmap.org/wiki/Organised_Editing_Guidelines). La strada più pulita è far modificare gli utenti con il proprio account OSM.
+
+## Limiti dei piani gratuiti
+
+- **Supabase free**: 500 MB di database e 1 GB di foto. Il progetto **va in pausa dopo una settimana senza attività**: si riattiva dalla dashboard, e con l'import notturno di norma resta attivo.
+- **Vercel Hobby**: per progetti personali e non commerciali.
+- **Overpass API e OpenFreeMap**: servizi gratuiti a uso ragionevole. Se l'app cresce, passa a tessere a pagamento (es. MapTiler, cambiando `VITE_MAP_STYLE`) e ospita un tuo Overpass.
+
+## Se qualcosa non va
+
+| Problema | Causa probabile |
+|---|---|
+| "Manca la configurazione" | Le variabili `VITE_…` non sono su Vercel, oppure hai dimenticato di rifare il deploy dopo averle aggiunte |
+| "Accesso non riuscito" | Gli accessi anonimi non sono attivi (passo 1.3) |
+| Nessuna panchina sulla mappa | L'import non è partito (passo 3) oppure sei troppo lontano: avvicinati fino allo zoom 14 |
+| La fotocamera non si apre | Il sito deve essere in **https** (Vercel lo è) e il permesso va concesso; su iPhone usa Safari |
+| Il link di login porta a localhost | Manca la **Site URL** (passo 4.4) |
+| L'import fallisce con "Nessuna panchina trovata" | Il nome del comune non corrisponde a quello su OSM: controllalo su openstreetmap.org |
+
+## Provarla sul computer (facoltativo, serve Node 20)
+
+```bash
+npm install
+cp .env.example .env   # e compila le chiavi
+npm run dev
+```
+
+## Struttura
+
+```
+index.html                 scheletro della pagina
+src/main.js                interfaccia e flusso di segnalazione
+src/map.js                 mappa MapLibre e livelli
+src/capture.js             fotocamera e GPS
+src/api.js                 chiamate a Supabase
+src/styles.css             stile
+public/                    icone, manifest e service worker (installabilità)
+supabase/schema.sql        tabelle, regole di accesso, controlli antifrode, storage
+scripts/import-osm.mjs     import da Overpass
+.github/workflows/         import automatico notturno
+```

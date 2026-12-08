@@ -1,0 +1,20 @@
+{
+  "name": "sosta",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Mappa delle panchine pubbliche con segnalazioni foto + GPS",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "import:osm": "node scripts/import-osm.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "maplibre-gl": "^4.7.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}

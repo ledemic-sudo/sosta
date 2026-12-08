@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f3c78">
+  <meta name="description" content="Mappa delle panchine pubbliche, aggiornata da chi le usa.">
+  <title>Sosta · Panchine</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header>
+    <div class="plaque"><div>Sosta <small>Panchine pubbliche</small></div></div>
+    <div class="tabs" role="group" aria-label="Vista">
+      <button id="tMap" aria-pressed="true" data-act="tab-map">Mappa</button>
+      <button id="tList" aria-pressed="false" data-act="tab-list">Segnalazioni<span class="n" id="nPend" hidden>0</span></button>
+    </div>
+  </header>
+  <main id="main">
+    <div id="mapwrap">
+      <div id="map"></div>
+      <div class="hint-zoom" id="zoomHint">Avvicinati per vedere le panchine</div>
+      <div class="sheet" id="sheet"></div>
+      <button class="fab" data-act="report">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        Segnala una panchina
+      </button>
+      <div id="place">
+        <svg class="pin" viewBox="0 0 34 46" aria-hidden="true"><path d="M17 45C17 45 3 27 3 16a14 14 0 0 1 28 0c0 11-14 29-14 29z" fill="#f2a900" stroke="#14211c" stroke-width="2"/><circle cx="17" cy="16" r="5" fill="#14211c"/></svg>
+        <div class="bar">
+          <b>Centra il segnaposto sulla panchina</b>
+          <p id="placeMsg"></p>
+          <div class="row"><button class="btn pri" id="pinOk" data-act="pin-ok">Conferma posizione</button><button class="btn" data-act="pin-cancel">Annulla</button></div>
+        </div>
+      </div>
+    </div>
+    <aside id="panel"></aside>
+  </main>
+  <div id="modal" role="dialog" aria-modal="true"><div class="card" id="mcard"></div></div>
+  <div id="toast" role="status"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
