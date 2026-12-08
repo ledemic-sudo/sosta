@@ -257,7 +257,7 @@ function benchSheet(b, { nearest = false } = {}) {
     ${b.state === 'rotta' || b.state === 'rimossa' ? `<div class="state state-${b.state}">${t('state.' + b.state)}</div>` : ''}
     ${d != null ? `<div class="dist">${t('bench.dist', { d: fmtDist(d), min: walkMin(d) })}</div>` : ''}
     <dl class="kv">
-    ${kv('attr.backrest', b.backrest)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
+    ${kv('attr.backrest', b.backrest)}${kv('attr.dividers', b.dividers)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
     <dt>${t('attr.source')}</dt><dd>${fromReport
       ? t('attr.sourceReport')
       : `<a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`}</dd></dl>
@@ -272,7 +272,7 @@ function repSheet(r) {
     <h3>${t('type.' + r.type)}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div>`;
   // Senza foto (cancellata dal moderatore) la scheda mostra solo i dati, senza riquadro vuoto.
   sheet(`${r.photo_path ? `<div class="rep flat">${thumb(r)}<div>${head}</div></div>` : head}
-    ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
+    ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.dividers', a.dividers)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
     ${r.note ? `<p>${esc(r.note)}</p>` : ''}
     ${r.status === 'verificata' && r.type !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}`);
 }
@@ -286,7 +286,8 @@ function start(type, bench = null) {
   if (!user) return toast(t('auth.fail'));
   sheet(null);
   // Valori salvati come codici neutri (yes/no, wood…): si traducono in visualizzazione.
-  F = { type, bench, attrs: { backrest: 'yes', seats: '2-3', material: 'wood', shade: 'no' }, note: '' };
+  F = { type, bench, attrs: { backrest: 'yes', dividers: 'no', seats: '2-3', material: 'wood', shade: 'no' }, note: '' };
+  if (type === 'conferma') F.attrs = {}; // per le conferme i divisori sono facoltativi
   photoStep();
 }
 
@@ -437,11 +438,12 @@ function detailsStep() {
   const yn = [['yes', t('val.yes')], ['no', t('val.no')]];
   const body = F.type === 'nuova'
     ? chips('backrest', 'attr.backrest', yn)
+      + chips('dividers', 'attr.dividers', yn)
       + chips('seats', 'attr.seats', [['1', '1'], ['2-3', '2–3'], ['4+', '4+']])
       + chips('material', 'attr.material', ['wood', 'metal', 'stone', 'other'].map(m => [m, t('mat.' + m)]))
       + chips('shade', 'attr.shade', [...yn, ['partial', t('val.partial')]])
     : F.type === 'conferma'
-      ? `<p>${t('det.confirm')}</p>`
+      ? `<p>${t('det.confirm')}</p>` + chips('dividers', 'attr.dividers', yn)
       : `<p>${t(F.type === 'rotta' ? 'det.damaged' : 'det.gone')}</p>`;
   modal(`<div class="step">${t('step', { i: n, n })}</div><h2>${t('type.' + F.type)}</h2>${body}
     <fieldset><legend>${t('note.label')}</legend><textarea id="note" maxlength="280"
@@ -457,7 +459,7 @@ async function send(btn) {
     lon: F.pos[0], lat: F.pos[1],
     gps_lon: F.gps.lon, gps_lat: F.gps.lat, accuracy: F.gps.acc,
     bench_id: F.bench?.id || (F.type === 'conferma' ? F.cand?.id : null) || null,
-    attrs: F.type === 'nuova' ? F.attrs : null,
+    attrs: F.type === 'nuova' ? F.attrs : F.type === 'conferma' && F.attrs.dividers ? { dividers: F.attrs.dividers } : null,
     note: $('#note').value.trim() || null,
   };
   try {
@@ -489,7 +491,7 @@ document.addEventListener('click', async e => {
   else if (a === 'photo-ok') photoOk(el);
   else if (a === 'pin-ok') pinOk(el);
   else if (a === 'pin-cancel') { exitPlace(); F = null; }
-  else if (a === 'dup-yes') { F.type = 'conferma'; F.bench = { id: F.cand.id }; F.pos = [F.cand.lon, F.cand.lat]; detailsStep(); }
+  else if (a === 'dup-yes') { F.type = 'conferma'; F.attrs = {}; F.bench = { id: F.cand.id }; F.pos = [F.cand.lon, F.cand.lat]; detailsStep(); }
   else if (a === 'dup-no') { F.cand = null; detailsStep(); }
   else if (a === 'chip') { F.attrs[el.dataset.k] = el.dataset.v; for (const b of el.parentNode.children) b.setAttribute('aria-pressed', b === el); }
   else if (a === 'send') send(el);
