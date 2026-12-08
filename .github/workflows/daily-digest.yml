@@ -1,0 +1,29 @@
+name: Riepilogo giornaliero ai moderatori
+
+on:
+  workflow_dispatch:
+    inputs:
+      send_if_empty:
+        description: 'Invia anche se non ci sono nuove segnalazioni (per provare)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '43 6 * * *' # ogni giorno alle 6:43 UTC (7:43 in Italia d'inverno, 8:43 d'estate)
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: node scripts/daily-digest.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          APP_URL: ${{ vars.APP_URL }}
+          SEND_IF_EMPTY: ${{ inputs.send_if_empty || false }}
