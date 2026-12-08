@@ -173,8 +173,21 @@ async function refreshReports() {
   } catch (e) {
     console.error(e);
   }
-  // Le nuove panchine ormai presenti in OSM compaiono già come panchine OSM: niente doppioni.
-  map.setReports(reports.filter(r => !r.merged_bench_id));
+  // Stato delle panchine nate da segnalazioni: ultima segnalazione verificata collegata.
+  const kids = {};
+  for (const r of reports) {
+    if (!r.parent_report_id || r.status !== 'verificata') continue;
+    (kids[r.parent_report_id] ??= []).push(r);
+  }
+  for (const r of reports) {
+    if (r.type !== 'nuova') continue;
+    const list = (kids[r.id] || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    r.state = list.find(k => ['conferma', 'rotta', 'rimossa'].includes(k.type))?.type || null;
+    r.dividersNow = list.find(k => k.attrs?.dividers)?.attrs.dividers || r.attrs?.dividers;
+  }
+  // Sulla mappa: le nuove panchine (non ancora assorbite da OSM) e le segnalazioni in attesa.
+  // Le segnalazioni verificate su una panchina si vedono come stato della panchina stessa.
+  map.setReports(reports.filter(r => (r.type === 'nuova' && !r.merged_bench_id) || r.status === 'verifica'));
   const pending = reports.filter(r => r.status === 'verifica' && (mod || r.user_id === user?.id)).length;
   $('#nPend').textContent = pending;
   $('#nPend').hidden = !pending;
@@ -257,24 +270,29 @@ function benchSheet(b, { nearest = false } = {}) {
     ${b.state === 'rotta' || b.state === 'rimossa' ? `<div class="state state-${b.state}">${t('state.' + b.state)}</div>` : ''}
     ${d != null ? `<div class="dist">${t('bench.dist', { d: fmtDist(d), min: walkMin(d) })}</div>` : ''}
     <dl class="kv">
-    ${kv('attr.backrest', b.backrest)}${kv('attr.dividers', b.dividers)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
+    ${kv('attr.backrest', b.backrest)}${kv('attr.armrest', b.armrest)}${kv('attr.dividers', b.dividers)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
     <dt>${t('attr.source')}</dt><dd>${fromReport
       ? t('attr.sourceReport')
       : `<a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a>`}</dd></dl>
     ${b.state === 'rimossa' ? '' : `<div class="row">${navLinks(b.lat, b.lon)}</div>`}
-    ${fromReport ? '' : `<div class="row">${benchActions(b.state)}</div>`}`);
-  sheet.bench = b;
+    <div class="row">${benchActions(b.state)}</div>`);
+  sheet.bench = fromReport ? { ...b, reportId: String(b.id).slice(2) } : b;
 }
 
 function repSheet(r) {
-  const a = r.attrs || {};
+  const a = { ...(r.attrs || {}), dividers: r.dividersNow ?? r.attrs?.dividers };
+  const isBench = r.type === 'nuova' && r.status === 'verificata' && !r.merged_bench_id;
   const head = `<span class="tag t-${r.status}">${t('status.' + r.status)}</span>
     <h3>${t('type.' + r.type)}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div>`;
   // Senza foto (cancellata dal moderatore) la scheda mostra solo i dati, senza riquadro vuoto.
   sheet(`${r.photo_path ? `<div class="rep flat">${thumb(r)}<div>${head}</div></div>` : head}
-    ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.dividers', a.dividers)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
+    ${isBench && (r.state === 'rotta' || r.state === 'rimossa') ? `<div class="state state-${r.state}">${t('state.' + r.state)}</div>` : ''}
+    ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.armrest', a.armrest)}${kv('attr.dividers', a.dividers)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
     ${r.note ? `<p>${esc(r.note)}</p>` : ''}
-    ${r.status === 'verificata' && r.type !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}`);
+    ${isBench && r.state !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}
+    ${isBench ? `<div class="row">${benchActions(r.state)}</div>` : ''}`);
+  // Le azioni ("È danneggiata"…) si collegano alla segnalazione che ha creato la panchina.
+  sheet.bench = isBench ? { id: 'r:' + r.id, reportId: r.id, lon: r.lon, lat: r.lat } : null;
 }
 
 /* ---------------- flusso di segnalazione ---------------- */
@@ -286,7 +304,7 @@ function start(type, bench = null) {
   if (!user) return toast(t('auth.fail'));
   sheet(null);
   // Valori salvati come codici neutri (yes/no, wood…): si traducono in visualizzazione.
-  F = { type, bench, attrs: { backrest: 'yes', dividers: 'no', seats: '2-3', material: 'wood', shade: 'no' }, note: '' };
+  F = { type, bench, attrs: { backrest: 'yes', armrest: 'no', dividers: 'no', seats: '2-3', material: 'wood', shade: 'no' }, note: '' };
   if (type === 'conferma') F.attrs = {}; // per le conferme i divisori sono facoltativi
   photoStep();
 }
@@ -438,6 +456,7 @@ function detailsStep() {
   const yn = [['yes', t('val.yes')], ['no', t('val.no')]];
   const body = F.type === 'nuova'
     ? chips('backrest', 'attr.backrest', yn)
+      + chips('armrest', 'attr.armrest', yn)
       + chips('dividers', 'attr.dividers', yn)
       + chips('seats', 'attr.seats', [['1', '1'], ['2-3', '2–3'], ['4+', '4+']])
       + chips('material', 'attr.material', ['wood', 'metal', 'stone', 'other'].map(m => [m, t('mat.' + m)]))
@@ -458,7 +477,8 @@ async function send(btn) {
     type: F.type,
     lon: F.pos[0], lat: F.pos[1],
     gps_lon: F.gps.lon, gps_lat: F.gps.lat, accuracy: F.gps.acc,
-    bench_id: F.bench?.id || (F.type === 'conferma' ? F.cand?.id : null) || null,
+    bench_id: (F.bench && !F.bench.reportId ? F.bench.id : null) || (F.type === 'conferma' ? F.cand?.id : null) || null,
+    parent_report_id: F.bench?.reportId || null,
     attrs: F.type === 'nuova' ? F.attrs : F.type === 'conferma' && F.attrs.dividers ? { dividers: F.attrs.dividers } : null,
     note: $('#note').value.trim() || null,
   };
