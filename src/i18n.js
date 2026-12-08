@@ -3,6 +3,7 @@
 
 const DICT = {
   it: {
+    'attr.dividers': 'Divisori tra i posti',
     'state.rotta': 'Segnalata come danneggiata', 'state.rimossa': 'Non risulta più presente',
     'act.repaired': 'È stata riparata', 'act.back': 'C’è di nuovo', 'act.backDamaged': 'C’è di nuovo, ma danneggiata',
     'status.merged': 'Ora in OpenStreetMap',
@@ -70,6 +71,7 @@ const DICT = {
     'db.photo': 'Foto non valida', 'db.mod': 'Solo i moderatori possono farlo',
   },
   fr: {
+    'attr.dividers': 'Séparateurs entre les places',
     'state.rotta': 'Signalé comme endommagé', 'state.rimossa': 'N’est plus présent',
     'act.repaired': 'Il a été réparé', 'act.back': 'Il est de retour', 'act.backDamaged': 'De retour, mais endommagé',
     'status.merged': 'Désormais dans OpenStreetMap',
@@ -137,6 +139,7 @@ const DICT = {
     'db.photo': 'Photo non valide', 'db.mod': 'Réservé aux modérateurs',
   },
   en: {
+    'attr.dividers': 'Dividers between seats',
     'state.rotta': 'Reported as damaged', 'state.rimossa': 'No longer there',
     'act.repaired': 'It’s been repaired', 'act.back': 'It’s back', 'act.backDamaged': 'Back, but damaged',
     'status.merged': 'Now in OpenStreetMap',
