@@ -118,4 +118,9 @@ const { error: delError, count } = await sb
 if (delError) console.error('Pulizia non riuscita:', delError.message);
 else console.log(`Rimosse ${count ?? 0} panchine non più presenti in OSM.`);
 
+// Pulizia doppioni: nuove panchine segnalate che ora esistono anche in OSM.
+const { data: merged, error: mErr } = await sb.rpc('merge_reported_benches', { p_radius: 10 });
+if (mErr) console.warn('Pulizia doppioni saltata (hai eseguito 004-panchine-segnalate.sql?):', mErr.message);
+else console.log(`Segnalazioni assorbite da OSM: ${merged}.`);
+
 console.log('Fatto.');
