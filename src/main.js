@@ -256,8 +256,10 @@ function benchSheet(b, { nearest = false } = {}) {
 
 function repSheet(r) {
   const a = r.attrs || {};
-  sheet(`<div class="rep flat">${thumb(r)}<div><span class="tag t-${r.status}">${t('status.' + r.status)}</span>
-    <h3>${t('type.' + r.type)}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div></div></div>
+  const head = `<span class="tag t-${r.status}">${t('status.' + r.status)}</span>
+    <h3>${t('type.' + r.type)}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div>`;
+  // Senza foto (cancellata dal moderatore) la scheda mostra solo i dati, senza riquadro vuoto.
+  sheet(`${r.photo_path ? `<div class="rep flat">${thumb(r)}<div>${head}</div></div>` : head}
     ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
     ${r.note ? `<p>${esc(r.note)}</p>` : ''}
     ${r.status === 'verificata' && r.type !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}`);
