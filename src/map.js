@@ -1,5 +1,6 @@
 // La mappa: MapLibre + tessere OpenFreeMap (gratuite, senza chiave).
 import maplibregl from 'maplibre-gl';
+import { t } from './i18n.js';
 
 const STYLE = import.meta.env.VITE_MAP_STYLE || 'https://tiles.openfreemap.org/styles/liberty';
 export const MIN_BENCH_ZOOM = 14;
@@ -17,22 +18,41 @@ function circle(lon, lat, meters, steps = 48) {
   return fc([{ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } }]);
 }
 
-const LOCALE = {
-  'NavigationControl.ResetBearing': 'Orienta la mappa a nord',
-  'NavigationControl.ZoomIn': 'Avvicina',
-  'NavigationControl.ZoomOut': 'Allontana',
-  'GeolocateControl.FindMyLocation': 'Mostra la mia posizione',
-  'GeolocateControl.LocationNotAvailable': 'Posizione non disponibile',
+const NAV_LABELS = {
+  it: { 'NavigationControl.ResetBearing': 'Orienta la mappa a nord', 'NavigationControl.ZoomIn': 'Avvicina', 'NavigationControl.ZoomOut': 'Allontana' },
+  fr: { 'NavigationControl.ResetBearing': 'Orienter la carte vers le nord', 'NavigationControl.ZoomIn': 'Zoomer', 'NavigationControl.ZoomOut': 'Dézoomer' },
+  en: { 'NavigationControl.ResetBearing': 'Point the map north', 'NavigationControl.ZoomIn': 'Zoom in', 'NavigationControl.ZoomOut': 'Zoom out' },
 };
 
-export function createMap(el, { bbox, loadBenches, onBench, onReport, onEmpty, onZoom }) {
+// Pulsante "centra su di me" nello stesso stile dei controlli di MapLibre.
+class LocateControl {
+  constructor(onClick) { this.onClick = onClick; }
+  onAdd() {
+    this.el = document.createElement('div');
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = `<button type="button" class="locate-btn" title="${t('locate')}" aria-label="${t('locate')}">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg></button>`;
+    this.el.querySelector('button').addEventListener('click', () => this.onClick());
+    return this.el;
+  }
+  onRemove() { this.el.remove(); }
+}
+
+export function createMap(el, { center, zoom, lang, loadBenches, onBench, onReport, onEmpty, onZoom, onLocate }) {
   const map = new maplibregl.Map({
-    container: el, style: STYLE, bounds: bbox, fitBoundsOptions: { padding: 20 },
-    attributionControl: { compact: true }, locale: LOCALE,
+    container: el, style: STYLE, center, zoom,
+    attributionControl: { compact: true }, locale: NAV_LABELS[lang] || NAV_LABELS.en,
   });
   // Bussola: l'ago segue la rotazione della mappa; un tocco la riporta a nord.
   map.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-right');
-  map.addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }), 'top-right');
+  map.addControl(new LocateControl(() => onLocate?.()), 'top-right');
+
+  // Pallino blu "Sei qui"
+  const meEl = document.createElement('div');
+  meEl.className = 'me-marker';
+  meEl.innerHTML = `<span class="me-dot"></span><span class="me-label">${t('me.here')}</span>`;
+  const meMarker = new maplibregl.Marker({ element: meEl, anchor: 'center' });
+  let meShown = false;
 
   let ready = false, placing = false, timer;
   let benches = new Map(), reports = new Map(), pendingReports = null;
@@ -42,7 +62,6 @@ export function createMap(el, { bbox, loadBenches, onBench, onReport, onEmpty, o
     map.addSource('reports', { type: 'geojson', data: EMPTY });
     map.addSource('acc', { type: 'geojson', data: EMPTY });
     map.addSource('route', { type: 'geojson', data: EMPTY });
-    map.addSource('me', { type: 'geojson', data: EMPTY });
     map.addLayer({ id: 'acc-fill', type: 'fill', source: 'acc', paint: { 'fill-color': '#3d7bd9', 'fill-opacity': 0.15 } });
     map.addLayer({ id: 'acc-line', type: 'line', source: 'acc', paint: { 'line-color': '#3d7bd9', 'line-width': 1.5 } });
     map.addLayer({
@@ -73,10 +92,6 @@ export function createMap(el, { bbox, loadBenches, onBench, onReport, onEmpty, o
     map.addLayer({
       id: 'target', type: 'circle', source: 'route', filter: ['==', ['get', 'role'], 'target'],
       paint: { 'circle-radius': 13, 'circle-color': 'rgba(242,169,0,0.25)', 'circle-stroke-color': '#f2a900', 'circle-stroke-width': 3 },
-    });
-    map.addLayer({
-      id: 'me', type: 'circle', source: 'me',
-      paint: { 'circle-radius': 7, 'circle-color': '#3d7bd9', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2.5 },
     });
     ready = true;
     if (pendingReports) setReports(pendingReports);
@@ -120,9 +135,13 @@ export function createMap(el, { bbox, loadBenches, onBench, onReport, onEmpty, o
     flyTo: (lon, lat, zoom = 18) => map.flyTo({ center: [lon, lat], zoom, speed: 1.6 }),
     jumpTo: (lon, lat, zoom = 19) => map.jumpTo({ center: [lon, lat], zoom }),
     fitBbox: bbox => map.fitBounds(bbox, { padding: 20, duration: 1200 }),
+    goTo: (center, zoom) => map.flyTo({ center, zoom, speed: 1.8 }),
     showAccuracy: (lon, lat, acc) => ready && map.getSource('acc').setData(circle(lon, lat, acc)),
     clearAccuracy: () => ready && map.getSource('acc').setData(EMPTY),
-    showMe: (lon, lat) => ready && map.getSource('me').setData(fc([point(lon, lat)])),
+    showMe(lon, lat) {
+      meMarker.setLngLat([lon, lat]);
+      if (!meShown) { meMarker.addTo(map); meShown = true; }
+    },
     // Linea tratteggiata da me alla panchina, e inquadratura di entrambi.
     showRoute(from, to) {
       if (!ready) return;

@@ -73,8 +73,8 @@ if (!benches.length) {
   process.exit(1);
 }
 
-const yesNo = v => (v === 'yes' ? 'sì' : v === 'no' ? 'no' : null);
-const MATERIALS = { wood: 'legno', metal: 'metallo', stone: 'pietra', concrete: 'cemento', plastic: 'plastica' };
+// Valori salvati come codici OSM (yes/no, wood, metal…): l'app li traduce nella lingua dell'utente.
+const yesNo = v => (v === 'yes' || v === 'no' ? v : null);
 const startedAt = new Date().toISOString();
 
 const seen = new Set();
@@ -89,7 +89,7 @@ for (const b of benches) {
     city: CITY,
     geom: `SRID=4326;POINT(${b.lon} ${b.lat})`,
     backrest: yesNo(t.backrest),
-    material: t.material ? MATERIALS[t.material] || t.material : null,
+    material: t.material || null,
     seats: Number.isFinite(seats) ? seats : null,
     covered: yesNo(t.covered),
     tags: Object.fromEntries(Object.entries(t).filter(([k]) => !k.startsWith('@'))),

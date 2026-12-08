@@ -89,7 +89,8 @@ Sulle panchine esistenti si può segnalare anche **"È danneggiata"**, **"Non c'
 
 Le città sono elencate in **`cities.json`**: oggi Parigi, Roma, Genova e Mantova. Ognuna ha:
 - `id`: codice usato nel database (minuscolo, senza spazi);
-- `name`: nome mostrato nel menu dell'app;
+- `names`: nome mostrato nel menu, in italiano, francese e inglese;
+- `center` e `zoom`: punto e zoom su cui si apre la mappa quando si sceglie la città;
 - `region`: estratto Geofabrik che la contiene (elenco su download.geofabrik.de);
 - `bbox`: riquadro della città, nell'ordine ovest, sud, est, nord (lo ricavi da bboxfinder.com).
 
@@ -99,9 +100,13 @@ L'import automatico del lunedì aggiorna tutte le città dell'elenco.
 
 ## Funzioni dell'app
 
-- **Menu città** in alto: sposta la mappa sulla città scelta e la ricorda alla prossima apertura. Se trascini la mappa in un'altra città, il menu si aggiorna da solo.
+- **Lingua**: l'app è in italiano, francese e inglese e usa la prima di queste tre tra le lingue impostate nel telefono o nel browser; altrimenti inglese. Le traduzioni sono in `src/i18n.js`.
+- **Posizione all'apertura**: se chi apre l'app si trova in una delle città, la mappa si centra su di lui e mostra il pallino blu "Sei qui", che lo segue mentre si muove. Altrimenti si apre sull'ultima città scelta.
+
+- **Menu città** in alto: porta la mappa sul centro della città scelta, già con le panchine visibili, e la ricorda alla prossima apertura. Se trascini la mappa in un'altra città, il menu si aggiorna da solo.
 - **Più vicina**: legge la tua posizione, trova la panchina più vicina entro 3 km, la evidenzia con una linea tratteggiata e mostra distanza e minuti a piedi (stima).
 - **Portami qui**: su ogni panchina apre le indicazioni a piedi in Apple Maps (iPhone) o Google Maps (Android e computer).
+- **Centra su di me**: pulsante con il mirino nei controlli in alto a destra.
 - **Bussola**: nei controlli in alto a destra; se ruoti la mappa con due dita, un tocco la riporta a nord.
 
 ## Prima di aprirla al pubblico

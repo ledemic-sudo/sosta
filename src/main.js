@@ -5,19 +5,19 @@ import {
   benchesInBbox, nearestBench, nearestBenchFar, listReports, sendReport, moderate, photoUrl,
 } from './api.js';
 import { createMap, MIN_BENCH_ZOOM } from './map.js';
-import { Camera, getFix, haversine, maxGap } from './capture.js';
+import { Camera, getFix, watchPosition, haversine, maxGap } from './capture.js';
+import { t, tv, lang, applyStatic, errText, fmtNumber, fmtDate } from './i18n.js';
 import CITIES from '../cities.json';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TYPES = { nuova: 'Nuova panchina', conferma: 'Panchina confermata', rotta: 'Danneggiata', rimossa: 'Non c’è più' };
-const STATUS = { verifica: 'In verifica', verificata: 'Verificata', scartata: 'Scartata' };
 const DUP_RADIUS = 12;
+const NEAR_MAX_M = 3000;
+const ME_ZOOM = 16;
 
 let user = null, mod = false, reports = [], F = null, map = null;
 let lastFix = null; // ultima posizione nota { lon, lat, acc, at }
 const cam = new Camera();
-const NEAR_MAX_M = 3000;
 
 /* ---------------- città ---------------- */
 const store = {
@@ -26,85 +26,135 @@ const store = {
 };
 const cityById = id => CITIES.find(c => c.id === id);
 const cityAt = ([lon, lat]) => CITIES.find(c => lon >= c.bbox[0] && lat >= c.bbox[1] && lon <= c.bbox[2] && lat <= c.bbox[3]);
+const cityName = c => c.names?.[lang] || c.names?.en || c.id;
 let currentCity = cityById(store.get('sosta-city')) || cityById(import.meta.env.VITE_DEFAULT_CITY) || CITIES[0];
+
+function selectCity(c) {
+  currentCity = c;
+  $('#city').value = c.id;
+  store.set('sosta-city', c.id);
+}
 
 function setupCitySelect() {
   const sel = $('#city');
-  sel.innerHTML = CITIES.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  sel.innerHTML = CITIES.map(c => `<option value="${c.id}">${esc(cityName(c))}</option>`).join('');
   sel.value = currentCity.id;
   sel.addEventListener('change', () => {
-    currentCity = cityById(sel.value);
-    store.set('sosta-city', currentCity.id);
+    selectCity(cityById(sel.value));
     sheet(null);
     map.clearRoute();
-    map.fitBbox(currentCity.bbox);
+    map.goTo(currentCity.center, currentCity.zoom);
   });
   // Se l'utente sposta la mappa in un'altra città, il menu si aggiorna da solo.
   map.onMoveEnd(() => {
     const c = cityAt(map.center());
-    if (c && c.id !== currentCity.id) {
-      currentCity = c;
-      sel.value = c.id;
-      store.set('sosta-city', c.id);
-    }
+    if (c && c.id !== currentCity.id) selectCity(c);
   });
+}
+
+/* ---------------- posizione dell'utente ---------------- */
+function setFix(fix) {
+  lastFix = { ...fix, at: Date.now() };
+  map.showMe(fix.lon, fix.lat);
+}
+let watching = false;
+function startWatching() {
+  if (watching) return;
+  watching = true;
+  watchPosition(setFix);
+}
+
+// All'apertura: se l'utente è in una delle città, la seleziona e centra la mappa su di lui.
+async function locateAtStart() {
+  try {
+    const fix = await getFix({ timeout: 10000, good: 50, maxAcc: 500 });
+    setFix(fix);
+    const c = cityAt([fix.lon, fix.lat]);
+    if (c) {
+      selectCity(c);
+      map.goTo([fix.lon, fix.lat], ME_ZOOM);
+    }
+    startWatching();
+  } catch {
+    // Permesso negato o GPS assente: resta sulla città scelta, senza pallino.
+  }
+}
+
+async function locateMe() {
+  const fix = freshFix();
+  if (fix) { map.goTo([fix.lon, fix.lat], Math.max(ME_ZOOM, 16)); return; }
+  try {
+    const f = await getFix({ timeout: 10000, good: 30, maxAcc: 500 });
+    setFix(f);
+    map.goTo([f.lon, f.lat], ME_ZOOM);
+    startWatching();
+  } catch (e) {
+    toast(errText(e, 'err.noFix'));
+  }
 }
 
 /* ---------------- navigazione esterna ---------------- */
 const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document);
-const googleNav = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking`;
+const googleNav = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking&hl=${lang}`;
 const appleNav = (lat, lon) => `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=w`;
 const navLinks = (lat, lon) => isApple
-  ? `<a class="btn pri" href="${appleNav(lat, lon)}" target="_blank" rel="noopener">Portami qui</a>
+  ? `<a class="btn pri" href="${appleNav(lat, lon)}" target="_blank" rel="noopener">${t('nav.go')}</a>
      <a class="btn" href="${googleNav(lat, lon)}" target="_blank" rel="noopener">Google Maps</a>`
-  : `<a class="btn pri" href="${googleNav(lat, lon)}" target="_blank" rel="noopener">Portami qui</a>`;
-const fmtDist = m => (m < 1000 ? `${Math.round(m / 5) * 5} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
+  : `<a class="btn pri" href="${googleNav(lat, lon)}" target="_blank" rel="noopener">${t('nav.go')}</a>`;
+const fmtDist = m => (m < 1000 ? `${Math.round(m / 5) * 5} m` : `${fmtNumber(m / 1000, 1)} km`);
 const walkMin = m => Math.max(1, Math.round((m * 1.3) / 80)); // ~4,8 km/h, percorso ~30% più lungo della linea d'aria
 const freshFix = () => (lastFix && Date.now() - lastFix.at < 5 * 60e3 ? lastFix : null);
 
 async function nearest(btn) {
   const label = btn.querySelector('span');
   btn.disabled = true;
-  label.textContent = 'Cerco…';
+  label.textContent = t('btn.searching');
   try {
-    const fix = await getFix({ timeout: 10000, good: 25, maxAcc: 150 });
-    lastFix = { ...fix, at: Date.now() };
-    map.showMe(fix.lon, fix.lat);
+    let fix = freshFix();
+    if (!fix || fix.acc > 150) {
+      fix = await getFix({ timeout: 10000, good: 25, maxAcc: 150 });
+      setFix(fix);
+    }
     const b = await nearestBenchFar(fix.lon, fix.lat, NEAR_MAX_M);
     if (!b) {
       map.clearRoute();
-      map.flyTo(fix.lon, fix.lat, 16);
-      toast(`Nessuna panchina entro ${NEAR_MAX_M / 1000} km da te`);
+      map.goTo([fix.lon, fix.lat], ME_ZOOM);
+      toast(t('near.none', { km: NEAR_MAX_M / 1000 }));
       return;
     }
     map.rememberBench(b);
     map.showRoute([fix.lon, fix.lat], [b.lon, b.lat]);
     benchSheet(b, { nearest: true });
   } catch (e) {
-    toast(e.message || 'Ricerca non riuscita');
+    toast(errText(e, 'near.fail'));
   } finally {
     btn.disabled = false;
-    label.textContent = 'Più vicina';
+    label.textContent = t('btn.nearest');
   }
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 async function init() {
+  applyStatic();
   map = createMap($('#map'), {
-    bbox: currentCity.bbox,
+    center: currentCity.center,
+    zoom: currentCity.zoom,
+    lang,
     loadBenches: benchesInBbox,
     onBench: benchSheet,
     onReport: r => r && repSheet(r),
     onEmpty: () => { sheet(null); map.clearRoute(); },
     onZoom: z => { $('#zoomHint').hidden = z >= MIN_BENCH_ZOOM; },
+    onLocate: locateMe,
   });
   setupCitySelect();
+  locateAtStart();
   try {
     user = await ensureSession();
     mod = await isModerator();
   } catch (e) {
-    toast('Accesso non riuscito. Nel README: "Abilita gli accessi anonimi".');
+    toast(t('auth.fail'));
     console.error(e);
   }
   sb.auth.onAuthStateChange(async (event, session) => {
@@ -130,11 +180,11 @@ async function refreshReports() {
 }
 
 /* ---------------- pannello segnalazioni ---------------- */
-const when = t => {
-  const d = (Date.now() - new Date(t)) / 6e4;
-  return d < 1 ? 'adesso' : d < 60 ? `${Math.round(d)} min fa` : d < 1440 ? `${Math.round(d / 60)} h fa` : new Date(t).toLocaleDateString('it-IT');
+const when = d0 => {
+  const d = (Date.now() - new Date(d0)) / 6e4;
+  return d < 1 ? t('time.now') : d < 60 ? t('time.min', { n: Math.round(d) }) : d < 1440 ? t('time.h', { n: Math.round(d / 60) }) : fmtDate(d0);
 };
-const thumb = r => `<img data-photo="${esc(r.photo_path)}" alt="Foto della segnalazione">`;
+const thumb = r => `<img data-photo="${esc(r.photo_path)}" alt="${t('photo.alt')}">`;
 async function fillPhotos(root) {
   for (const img of root.querySelectorAll('img[data-photo]')) {
     const u = await photoUrl(img.dataset.photo);
@@ -150,25 +200,23 @@ function drawPanel() {
   const count = s => reports.filter(r => r.status === s).length;
   const p = $('#panel');
   p.innerHTML = `
-    <h2>${mod ? 'Moderazione' : 'Le tue segnalazioni'}</h2>
-    <p class="hint">${mod
-      ? 'Controlla foto e posizione: solo le segnalazioni approvate diventano visibili a tutti.'
-      : 'Ogni segnalazione viene controllata prima di comparire sulla mappa di tutti.'}</p>
-    ${mod ? `<div class="stats"><div><b>${count('verifica')}</b><span>Da verificare</span></div><div><b>${count('verificata')}</b><span>Verificate</span></div></div>` : ''}
+    <h2>${t(mod ? 'panel.mod' : 'panel.mine')}</h2>
+    <p class="hint">${t(mod ? 'panel.modHint' : 'panel.hint')}</p>
+    ${mod ? `<div class="stats"><div><b>${count('verifica')}</b><span>${t('panel.toReview')}</span></div><div><b>${count('verificata')}</b><span>${t('panel.verified')}</span></div></div>` : ''}
     ${list.length ? list.map(r => `
       <div class="rep">${thumb(r)}<div>
-        <span class="tag t-${r.status}">${STATUS[r.status]}</span><b>${TYPES[r.type]}</b>
-        <div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m · scarto ${Math.round(r.gap_m ?? 0)} m</div>
+        <span class="tag t-${r.status}">${t('status.' + r.status)}</span><b>${t('type.' + r.type)}</b>
+        <div class="hint tight">${t('panel.meta', { when: when(r.created_at), acc: Math.round(r.accuracy), gap: Math.round(r.gap_m ?? 0) })}</div>
         ${r.note ? `<div>${esc(r.note)}</div>` : ''}
-        <div class="row"><button class="btn" data-act="goto" data-id="${r.id}">Mostra</button>
-        ${mod && r.status === 'verifica' ? `<button class="btn pri" data-act="mod" data-s="verificata" data-id="${r.id}">Approva</button><button class="btn red" data-act="mod" data-s="scartata" data-id="${r.id}">Scarta</button>` : ''}</div>
-      </div></div>`).join('') : '<p class="empty">Nessuna segnalazione per ora.</p>'}
+        <div class="row"><button class="btn" data-act="goto" data-id="${r.id}">${t('panel.show')}</button>
+        ${mod && r.status === 'verifica' ? `<button class="btn pri" data-act="mod" data-s="verificata" data-id="${r.id}">${t('panel.approve')}</button><button class="btn red" data-act="mod" data-s="scartata" data-id="${r.id}">${t('panel.reject')}</button>` : ''}</div>
+      </div></div>`).join('') : `<p class="empty">${t('panel.empty')}</p>`}
     <div class="note">
       ${isAnon
-        ? `<details><summary>Sei un moderatore? Accedi</summary>
-             <form id="login" class="row"><input type="email" id="email" required placeholder="la tua email" autocomplete="email"><button class="btn pri">Invia link</button></form></details>`
-        : `Accesso come ${esc(user.email)}${mod ? ' (moderatore)' : ''}. <button class="link" data-act="logout">Esci</button>`}
-      <p>Dati delle panchine © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
+        ? `<details><summary>${t('login.q')}</summary>
+             <form id="login" class="row"><input type="email" id="email" required placeholder="${t('login.ph')}" autocomplete="email"><button class="btn pri">${t('login.send')}</button></form></details>`
+        : `${t('login.as', { email: esc(user.email) })} ${mod ? t('login.modTag') : ''} · <button class="link" data-act="logout">${t('logout')}</button>`}
+      <p>${t('credits')} <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>.</p>
     </div>`;
   fillPhotos(p);
 }
@@ -176,64 +224,66 @@ function drawPanel() {
 /* ---------------- schede sulla mappa ---------------- */
 function sheet(html) {
   const s = $('#sheet');
-  s.innerHTML = html ? `<button class="x" data-act="sheet-x" aria-label="Chiudi">×</button>${html}` : '';
+  s.innerHTML = html ? `<button class="x" data-act="sheet-x" aria-label="${t('close')}">×</button>${html}` : '';
   s.classList.toggle('on', Boolean(html));
   if (html) fillPhotos(s);
 }
 
+const kv = (k, v) => (v != null && v !== '' ? `<dt>${t(k)}</dt><dd>${esc(tv(v))}</dd>` : '');
+
 function benchSheet(b, { nearest = false } = {}) {
   if (!b) return;
-  const kv = (k, v) => (v != null && v !== '' ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const fix = freshFix();
   const d = fix ? haversine([fix.lon, fix.lat], [b.lon, b.lat]) : null;
-  if (!nearest) { if (fix) map.showRoute([fix.lon, fix.lat], [b.lon, b.lat]); else map.showRoute(null, [b.lon, b.lat]); }
-  sheet(`<h3>${nearest ? 'La panchina più vicina' : 'Panchina'}</h3>
-    ${d != null ? `<div class="dist">${fmtDist(d)} · circa ${walkMin(d)} min a piedi</div>` : ''}
+  if (!nearest) map.showRoute(fix ? [fix.lon, fix.lat] : null, [b.lon, b.lat]);
+  sheet(`<h3>${t(nearest ? 'bench.nearest' : 'bench.title')}</h3>
+    ${d != null ? `<div class="dist">${t('bench.dist', { d: fmtDist(d), min: walkMin(d) })}</div>` : ''}
     <dl class="kv">
-    ${kv('Schienale', b.backrest)}${kv('Posti', b.seats)}${kv('Materiale', b.material)}${kv('Coperta', b.covered)}
-    <dt>Fonte</dt><dd><a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></dd></dl>
+    ${kv('attr.backrest', b.backrest)}${kv('attr.seats', b.seats)}${kv('attr.material', b.material)}${kv('attr.covered', b.covered)}
+    <dt>${t('attr.source')}</dt><dd><a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></dd></dl>
     <div class="row">${navLinks(b.lat, b.lon)}</div>
-    <div class="row"><button class="btn amb" data-act="problem" data-k="rotta">È danneggiata</button>
-    <button class="btn" data-act="problem" data-k="rimossa">Non c’è più</button>
-    <button class="btn" data-act="problem" data-k="conferma">C’è ancora</button></div>`);
+    <div class="row"><button class="btn amb" data-act="problem" data-k="rotta">${t('act.damaged')}</button>
+    <button class="btn" data-act="problem" data-k="rimossa">${t('act.gone')}</button>
+    <button class="btn" data-act="problem" data-k="conferma">${t('act.still')}</button></div>`);
   sheet.bench = b;
 }
 
 function repSheet(r) {
   const a = r.attrs || {};
-  sheet(`<div class="rep flat">${thumb(r)}<div><span class="tag t-${r.status}">${STATUS[r.status]}</span>
-    <h3>${TYPES[r.type]}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div></div></div>
-    ${r.attrs ? `<dl class="kv"><dt>Schienale</dt><dd>${esc(a.backrest)}</dd><dt>Posti</dt><dd>${esc(a.seats)}</dd><dt>Materiale</dt><dd>${esc(a.material)}</dd><dt>All’ombra</dt><dd>${esc(a.shade)}</dd></dl>` : ''}
+  sheet(`<div class="rep flat">${thumb(r)}<div><span class="tag t-${r.status}">${t('status.' + r.status)}</span>
+    <h3>${t('type.' + r.type)}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div></div></div>
+    ${r.attrs ? `<dl class="kv">${kv('attr.backrest', a.backrest)}${kv('attr.seats', a.seats)}${kv('attr.material', a.material)}${kv('attr.shade', a.shade)}</dl>` : ''}
     ${r.note ? `<p>${esc(r.note)}</p>` : ''}
     ${r.status === 'verificata' && r.type !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}`);
 }
 
 /* ---------------- flusso di segnalazione ---------------- */
-const modal = html => { $('#mcard').innerHTML = `<button class="x" data-act="close" aria-label="Chiudi">×</button>${html}`; $('#modal').classList.add('on'); };
+const modal = html => { $('#mcard').innerHTML = `<button class="x" data-act="close" aria-label="${t('close')}">×</button>${html}`; $('#modal').classList.add('on'); };
 const closeModal = () => { $('#modal').classList.remove('on'); cam.close(); };
 const steps = () => (F.type === 'nuova' ? 3 : 2);
 
 function start(type, bench = null) {
-  if (!user) return toast('Accesso non riuscito: ricarica la pagina');
+  if (!user) return toast(t('auth.fail'));
   sheet(null);
-  F = { type, bench, attrs: { backrest: 'sì', seats: '2–3', material: 'legno', shade: 'no' }, note: '' };
+  // Valori salvati come codici neutri (yes/no, wood…): si traducono in visualizzazione.
+  F = { type, bench, attrs: { backrest: 'yes', seats: '2-3', material: 'wood', shade: 'no' }, note: '' };
   photoStep();
 }
 
 async function photoStep() {
   F.photo = null;
-  modal(`<div class="step">Passo 1 di ${steps()}</div>
-    <h2>${F.bench ? 'Fotografa la panchina' : 'Scatta una foto alla panchina'}</h2>
-    <div class="cam"><video id="video" playsinline muted></video><img id="preview" alt="Foto scattata" hidden></div>
-    <p class="hint" id="gpsMsg">Cerco la tua posizione…</p>
-    <div class="row" id="camBtns"><button class="btn amb big" id="shoot" data-act="shoot" disabled>Scatta</button></div>`);
-  F.fixP = getFix({ onUpdate: acc => { const m = $('#gpsMsg'); if (m) m.textContent = `Posizione trovata, precisione ±${acc} m`; } });
+  modal(`<div class="step">${t('step', { i: 1, n: steps() })}</div>
+    <h2>${t(F.bench ? 'photo.titleBench' : 'photo.titleNew')}</h2>
+    <div class="cam"><video id="video" playsinline muted></video><img id="preview" alt="${t('photo.taken')}" hidden></div>
+    <p class="hint" id="gpsMsg">${t('gps.searching')}</p>
+    <div class="row" id="camBtns"><button class="btn amb big" id="shoot" data-act="shoot" disabled>${t('btn.shoot')}</button></div>`);
+  F.fixP = getFix({ onUpdate: acc => { const m = $('#gpsMsg'); if (m) m.textContent = t('gps.found', { acc }); } });
   F.fixP.catch(() => {});
   try {
     await cam.open($('#video'));
     $('#shoot').disabled = false;
   } catch (e) {
-    $('#camBtns').innerHTML = `<p class="bad">${esc(e.message)}</p>`;
+    $('#camBtns').innerHTML = `<p class="bad">${esc(errText(e, 'err.camDenied'))}</p>`;
   }
 }
 
@@ -245,17 +295,17 @@ async function shoot() {
   img.src = URL.createObjectURL(F.photo);
   img.hidden = false;
   video.hidden = true;
-  $('#camBtns').innerHTML = `<button class="btn pri" data-act="photo-ok">Avanti</button><button class="btn" data-act="reshoot">Rifai</button>`;
+  $('#camBtns').innerHTML = `<button class="btn pri" data-act="photo-ok">${t('btn.next')}</button><button class="btn" data-act="reshoot">${t('btn.retake')}</button>`;
 }
 
 async function photoOk(btn) {
   btn.disabled = true;
-  btn.textContent = 'Attendo il GPS…';
+  btn.textContent = t('btn.waitGps');
   try {
     F.gps = await F.fixP;
-    lastFix = { ...F.gps, at: Date.now() };
+    setFix(F.gps);
   } catch (e) {
-    modal(`<h2>Posizione non disponibile</h2><p>${esc(e.message)}</p><div class="row"><button class="btn pri" data-act="restart">Riprova</button></div>`);
+    modal(`<h2>${t('gps.unavailTitle')}</h2><p>${esc(errText(e, 'err.noFix'))}</p><div class="row"><button class="btn pri" data-act="restart">${t('btn.retry')}</button></div>`);
     return;
   }
   if (F.type === 'nuova') {
@@ -265,7 +315,7 @@ async function photoOk(btn) {
   }
   const d = haversine([F.gps.lon, F.gps.lat], [F.bench.lon, F.bench.lat]);
   if (d > maxGap(F.gps.acc)) {
-    modal(`<h2>Sei troppo lontano</h2><p>Sei a circa ${Math.round(d)} m dalla panchina. Avvicinati e riprova.</p><div class="row"><button class="btn" data-act="close">Chiudi</button></div>`);
+    modal(`<h2>${t('far.title')}</h2><p>${t('far.body', { d: Math.round(d) })}</p><div class="row"><button class="btn" data-act="close">${t('close')}</button></div>`);
     return;
   }
   F.pos = [F.bench.lon, F.bench.lat];
@@ -274,8 +324,9 @@ async function photoOk(btn) {
 
 function placeCheck() {
   const d = Math.round(haversine(map.center(), [F.gps.lon, F.gps.lat]));
-  const ok = d <= maxGap(F.gps.acc);
-  $('#placeMsg').innerHTML = `GPS ±${F.gps.acc} m · segnaposto a ${d} m: ${ok ? '<span class="ok">ok</span>' : `<span class="bad">troppo lontano (max ${maxGap(F.gps.acc)} m)</span>`}`;
+  const max = maxGap(F.gps.acc);
+  const ok = d <= max;
+  $('#placeMsg').innerHTML = `${t('place.msg', { acc: F.gps.acc, d })} ${ok ? `<span class="ok">${t('place.good')}</span>` : `<span class="bad">${t('place.far', { max })}</span>`}`;
   $('#pinOk').disabled = !ok;
 }
 
@@ -306,32 +357,36 @@ async function pinOk(btn) {
   exitPlace();
   if (!near) return detailsStep();
   F.cand = near;
-  modal(`<div class="step">Controllo doppioni</div>
-    <h2>C’è già una panchina a ${Math.round(near.dist_m)} m. È questa?</h2>
-    <dl class="kv"><dt>Schienale</dt><dd>${esc(near.backrest || '—')}</dd><dt>Materiale</dt><dd>${esc(near.material || '—')}</dd></dl>
-    <div class="row"><button class="btn pri" data-act="dup-yes">Sì, è questa</button><button class="btn" data-act="dup-no">No, è un’altra</button></div>`);
+  modal(`<div class="step">${t('dup.step')}</div>
+    <h2>${t('dup.title', { d: Math.round(near.dist_m) })}</h2>
+    <dl class="kv">${kv('attr.backrest', near.backrest || '—')}${kv('attr.material', near.material || '—')}</dl>
+    <div class="row"><button class="btn pri" data-act="dup-yes">${t('dup.yes')}</button><button class="btn" data-act="dup-no">${t('dup.no')}</button></div>`);
 }
 
-const chips = (k, label, opts) => `<fieldset><legend>${label}</legend><div class="chips">${opts
-  .map(o => `<button type="button" data-act="chip" data-k="${k}" data-v="${o}" aria-pressed="${F.attrs[k] === o}">${o}</button>`).join('')}</div></fieldset>`;
+// opts: [codice, etichetta]
+const chips = (k, labelKey, opts) => `<fieldset><legend>${t(labelKey)}</legend><div class="chips">${opts
+  .map(([v, label]) => `<button type="button" data-act="chip" data-k="${k}" data-v="${v}" aria-pressed="${F.attrs[k] === v}">${label}</button>`).join('')}</div></fieldset>`;
 
 function detailsStep() {
   const n = steps();
+  const yn = [['yes', t('val.yes')], ['no', t('val.no')]];
   const body = F.type === 'nuova'
-    ? chips('backrest', 'Schienale', ['sì', 'no']) + chips('seats', 'Posti', ['1', '2–3', '4+'])
-      + chips('material', 'Materiale', ['legno', 'metallo', 'pietra', 'altro']) + chips('shade', 'All’ombra', ['sì', 'no', 'in parte'])
+    ? chips('backrest', 'attr.backrest', yn)
+      + chips('seats', 'attr.seats', [['1', '1'], ['2-3', '2–3'], ['4+', '4+']])
+      + chips('material', 'attr.material', ['wood', 'metal', 'stone', 'other'].map(m => [m, t('mat.' + m)]))
+      + chips('shade', 'attr.shade', [...yn, ['partial', t('val.partial')]])
     : F.type === 'conferma'
-      ? '<p>La panchina c’è ancora: la tua foto ne conferma presenza e stato.</p>'
-      : `<p>${F.type === 'rotta' ? 'Cosa non va?' : 'Cosa c’è ora al suo posto?'}</p>`;
-  modal(`<div class="step">Passo ${n} di ${n}</div><h2>${TYPES[F.type]}</h2>${body}
-    <fieldset><legend>Nota (facoltativa)</legend><textarea id="note" maxlength="280"
-      placeholder="${F.type === 'rotta' ? 'Es. doghe spezzate, manca un bracciolo' : 'Es. vicino alla fontana'}"></textarea></fieldset>
-    <div class="row"><button class="btn amb big" data-act="send">Invia segnalazione</button></div>`);
+      ? `<p>${t('det.confirm')}</p>`
+      : `<p>${t(F.type === 'rotta' ? 'det.damaged' : 'det.gone')}</p>`;
+  modal(`<div class="step">${t('step', { i: n, n })}</div><h2>${t('type.' + F.type)}</h2>${body}
+    <fieldset><legend>${t('note.label')}</legend><textarea id="note" maxlength="280"
+      placeholder="${t(F.type === 'rotta' ? 'note.phDamaged' : 'note.ph')}"></textarea></fieldset>
+    <div class="row"><button class="btn amb big" data-act="send">${t('btn.send')}</button></div>`);
 }
 
 async function send(btn) {
   btn.disabled = true;
-  btn.textContent = 'Invio…';
+  btn.textContent = t('btn.sending');
   const report = {
     type: F.type,
     lon: F.pos[0], lat: F.pos[1],
@@ -344,56 +399,56 @@ async function send(btn) {
     await sendReport(report, F.photo, user.id);
     closeModal();
     F = null;
-    toast('Segnalazione inviata: ora è in verifica');
+    toast(t('sent'));
     refreshReports();
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = 'Riprova';
-    toast(e.message || 'Invio non riuscito');
+    btn.textContent = t('btn.retry');
+    toast(errText(e, 'send.fail'));
   }
 }
 
 /* ---------------- eventi ---------------- */
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-act]');
-  if (!t) return;
-  const a = t.dataset.act;
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const a = el.dataset.act;
   if (a === 'report') start('nuova');
-  else if (a === 'nearest') nearest(t);
-  else if (a === 'problem') start(t.dataset.k, sheet.bench);
+  else if (a === 'nearest') nearest(el);
+  else if (a === 'problem') start(el.dataset.k, sheet.bench);
   else if (a === 'shoot') shoot();
   else if (a === 'reshoot' || a === 'restart') photoStep();
-  else if (a === 'photo-ok') photoOk(t);
-  else if (a === 'pin-ok') pinOk(t);
+  else if (a === 'photo-ok') photoOk(el);
+  else if (a === 'pin-ok') pinOk(el);
   else if (a === 'pin-cancel') { exitPlace(); F = null; }
   else if (a === 'dup-yes') { F.type = 'conferma'; F.bench = { id: F.cand.id }; F.pos = [F.cand.lon, F.cand.lat]; detailsStep(); }
   else if (a === 'dup-no') { F.cand = null; detailsStep(); }
-  else if (a === 'chip') { F.attrs[t.dataset.k] = t.dataset.v; for (const b of t.parentNode.children) b.setAttribute('aria-pressed', b === t); }
-  else if (a === 'send') send(t);
+  else if (a === 'chip') { F.attrs[el.dataset.k] = el.dataset.v; for (const b of el.parentNode.children) b.setAttribute('aria-pressed', b === el); }
+  else if (a === 'send') send(el);
   else if (a === 'close') { closeModal(); F = null; }
   else if (a === 'sheet-x') { sheet(null); map.clearRoute(); }
   else if (a === 'tab-map' || a === 'tab-list') showTab(a === 'tab-list');
   else if (a === 'goto') {
-    const r = reports.find(x => x.id === t.dataset.id);
+    const r = reports.find(x => x.id === el.dataset.id);
     if (!r) return;
     showTab(false);
     map.flyTo(r.lon, r.lat, 18);
     repSheet(r);
   } else if (a === 'mod') {
-    t.disabled = true;
-    try { await moderate(t.dataset.id, t.dataset.s); refreshReports(); } catch (err) { toast(err.message); t.disabled = false; }
+    el.disabled = true;
+    try { await moderate(el.dataset.id, el.dataset.s); refreshReports(); } catch (err) { toast(errText(err, 'send.fail')); el.disabled = false; }
   } else if (a === 'logout') { await logout(); user = await ensureSession(); mod = false; refreshReports(); }
 });
 
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'login') return;
   e.preventDefault();
-  try { await moderatorLogin($('#email').value); toast('Controlla la posta: ti abbiamo mandato un link'); } catch (err) { toast(err.message); }
+  try { await moderatorLogin($('#email').value); toast(t('login.sent')); } catch (err) { toast(err.message); }
 });
 
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if ($('#modal').classList.contains('on')) { closeModal(); F = null; } else sheet(null);
+  if ($('#modal').classList.contains('on')) { closeModal(); F = null; } else { sheet(null); map?.clearRoute(); }
 });
 
 function showTab(list) {
@@ -414,9 +469,8 @@ function toast(text) {
 
 /* ---------------- avvio (in fondo: tutte le costanti sono già definite) ---------------- */
 if (!configured) {
-  document.body.innerHTML = `<div class="setup"><h2>Manca la configurazione</h2>
-    <p>Imposta le variabili <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code>
-    (in un file <code>.env</code> o nelle impostazioni di Vercel) e ripubblica. Istruzioni nel README.</p></div>`;
+  document.documentElement.lang = lang;
+  document.body.innerHTML = `<div class="setup"><h2>${t('setup.title')}</h2><p>${t('setup.body')}</p></div>`;
 } else {
   init();
 }

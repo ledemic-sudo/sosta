@@ -144,3 +144,17 @@ input[type="email"] { flex: 1 1 200px; min-height: 44px; }
   .plaque div { font-size: 20px; padding: 2px 8px 3px; } .plaque small { display: none; }
   .tabs button { padding: 8px 10px; } .city select { padding: 0 30px 0 12px; }
 }
+
+/* Pallino "Sei qui" e pulsante "centra su di me" */
+.me-marker { position: relative; width: 18px; height: 18px; pointer-events: none; }
+.me-dot { position: absolute; inset: 0; border-radius: 50%; background: #3d7bd9; border: 3px solid #fff; box-shadow: 0 1px 6px #0005; }
+.me-label {
+  position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+  background: #3d7bd9; color: #fff; font: 600 13px/1 Barlow, sans-serif; padding: 4px 8px; border-radius: 999px; white-space: nowrap;
+  box-shadow: 0 1px 6px #0004;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .me-dot::after { content: ""; position: absolute; inset: -9px; border-radius: 50%; border: 2px solid #3d7bd9; opacity: 0; animation: ping 2.4s ease-out infinite; }
+  @keyframes ping { from { transform: scale(.5); opacity: .8; } to { transform: scale(1.6); opacity: 0; } }
+}
+.locate-btn { display: grid !important; place-items: center; color: #333; }
