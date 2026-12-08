@@ -44,6 +44,13 @@ export async function nearestBench(lon, lat, radius = 12) {
   return data?.[0] || null;
 }
 
+// Panchina più vicina entro maxM metri (richiede supabase/002-panchina-vicina.sql).
+export async function nearestBenchFar(lon, lat, maxM = 3000) {
+  const { data, error } = await sb.rpc('nearest_benches', { p_lon: lon, p_lat: lat, max_m: maxM, n: 1 });
+  if (error) throw error;
+  return data?.[0] || null;
+}
+
 // Le regole del database decidono cosa torna: verificate per tutti,
 // più le proprie; i moderatori vedono tutto.
 export async function listReports() {

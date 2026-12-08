@@ -4,7 +4,7 @@ Web app installabile sul telefono che mostra le panchine pubbliche prese da **Op
 
 - **Frontend**: Vite + MapLibre (tessere OpenFreeMap, gratuite e senza chiave)
 - **Backend**: Supabase (Postgres + PostGIS, Storage per le foto, login anonimo e via email)
-- **Dati**: import notturno da Overpass API con una GitHub Action
+- **Dati**: import settimanale dall'estratto OSM di Geofabrik con una GitHub Action
 - **Hosting**: Vercel (o Netlify)
 
 Tutto si fa **dal browser**: non serve installare nulla sul computer. Costo: zero, con i piani gratuiti.
@@ -25,6 +25,10 @@ Tutto si fa **dal browser**: non serve installare nulla sul computer. Costo: zer
    - la chiave **pubblica**: `anon` (scheda *Legacy*) oppure `publishable`;
    - la chiave **segreta**: `service_role` (scheda *Legacy*) oppure `secret`. ⚠️ Questa non va mai nel sito né condivisa.
 
+### 1b. Solo se il database esisteva già prima della versione con più città
+
+Nell'**SQL Editor** esegui anche `supabase/002-panchina-vicina.sql` (serve al pulsante *Più vicina*). Chi parte da zero non deve farlo: è già dentro `schema.sql`.
+
 ### 2. GitHub: carica il codice
 
 1. Crea un account su [github.com](https://github.com) e un **New repository** (es. `sosta`), privato o pubblico.
@@ -36,10 +40,10 @@ Tutto si fa **dal browser**: non serve installare nulla sul computer. Costo: zer
 ### 3. Importa le panchine
 
 1. Nel repository vai su **Actions**. Se chiede di abilitare i workflow, conferma.
-2. Scegli **Importa panchine da OSM** → **Run workflow**. Lascia `Paris` / `paris` e avvia.
-3. Dopo 1-3 minuti il pallino diventa verde. In Supabase, **Table Editor → benches** ora contiene le panchine di Parigi.
+2. Scegli **Importa panchine da OSM** → **Run workflow**. Lascia vuoto il campo per importare tutte le città e avvia.
+3. Dopo 10-15 minuti il pallino diventa verde. In Supabase, **Table Editor → benches** ora contiene le panchine di tutte le città.
 
-Da qui in poi l'import gira da solo ogni notte: le panchine aggiunte o tolte su OSM si aggiornano.
+Da qui in poi l'import gira da solo ogni settimana: le panchine aggiunte o tolte su OSM si aggiornano.
 
 ### 4. Vercel: pubblica il sito
 
@@ -81,10 +85,24 @@ Sulle panchine esistenti si può segnalare anche **"È danneggiata"**, **"Non c'
 
 **I controlli valgono anche lato server.** Il database ripete la verifica della distanza GPS, della precisione e della cartella della foto. Impone anche un limite di 20 segnalazioni al giorno per utente. Chi aggira l'app non può quindi inserire dati falsi.
 
-## Cambiare o aggiungere una città
+## Città
 
-- **Dati**: in **Actions → Importa panchine da OSM → Run workflow** metti il nome del comune come compare su OSM (es. `Roma`) e un codice (es. `roma`). Per l'import notturno automatico modifica i valori predefiniti in `.github/workflows/import-osm.yml`.
-- **Centro della mappa**: su Vercel aggiungi `VITE_CENTER_LON` e `VITE_CENTER_LAT` (es. Roma: `12.4964` e `41.9028`), poi rifai il deploy.
+Le città sono elencate in **`cities.json`**: oggi Parigi, Roma, Genova e Mantova. Ognuna ha:
+- `id`: codice usato nel database (minuscolo, senza spazi);
+- `name`: nome mostrato nel menu dell'app;
+- `region`: estratto Geofabrik che la contiene (elenco su download.geofabrik.de);
+- `bbox`: riquadro della città, nell'ordine ovest, sud, est, nord (lo ricavi da bboxfinder.com).
+
+**Per aggiungere una città**: aggiungi una riga a `cities.json` (su GitHub: apri il file → matita → modifica → *Commit changes*), poi lancia **Actions → Importa panchine da OSM → Run workflow** scrivendo l'id della città nel campo, oppure lasciandolo vuoto per aggiornarle tutte. Vercel ripubblica l'app da solo e la città compare nel menu.
+
+L'import automatico del lunedì aggiorna tutte le città dell'elenco.
+
+## Funzioni dell'app
+
+- **Menu città** in alto: sposta la mappa sulla città scelta e la ricorda alla prossima apertura. Se trascini la mappa in un'altra città, il menu si aggiorna da solo.
+- **Più vicina**: legge la tua posizione, trova la panchina più vicina entro 3 km, la evidenzia con una linea tratteggiata e mostra distanza e minuti a piedi (stima).
+- **Portami qui**: su ogni panchina apre le indicazioni a piedi in Apple Maps (iPhone) o Google Maps (Android e computer).
+- **Bussola**: nei controlli in alto a destra; se ruoti la mappa con due dita, un tocco la riporta a nord.
 
 ## Prima di aprirla al pubblico
 
@@ -96,9 +114,9 @@ Sulle panchine esistenti si può segnalare anche **"È danneggiata"**, **"Non c'
 
 ## Limiti dei piani gratuiti
 
-- **Supabase free**: 500 MB di database e 1 GB di foto. Il progetto **va in pausa dopo una settimana senza attività**: si riattiva dalla dashboard, e con l'import notturno di norma resta attivo.
+- **Supabase free**: 500 MB di database e 1 GB di foto. Il progetto **va in pausa dopo una settimana senza attività**: si riattiva dalla dashboard, e con l'import settimanale di norma resta attivo.
 - **Vercel Hobby**: per progetti personali e non commerciali.
-- **Overpass API e OpenFreeMap**: servizi gratuiti a uso ragionevole. Se l'app cresce, passa a tessere a pagamento (es. MapTiler, cambiando `VITE_MAP_STYLE`) e ospita un tuo Overpass.
+- **Geofabrik e OpenFreeMap**: servizi gratuiti a uso ragionevole. Se l'app cresce, passa a tessere a pagamento (es. MapTiler, cambiando `VITE_MAP_STYLE`).
 
 ## Se qualcosa non va
 
@@ -109,7 +127,7 @@ Sulle panchine esistenti si può segnalare anche **"È danneggiata"**, **"Non c'
 | Nessuna panchina sulla mappa | L'import non è partito (passo 3) oppure sei troppo lontano: avvicinati fino allo zoom 14 |
 | La fotocamera non si apre | Il sito deve essere in **https** (Vercel lo è) e il permesso va concesso; su iPhone usa Safari |
 | Il link di login porta a localhost | Manca la **Site URL** (passo 4.4) |
-| L'import fallisce con "Nessuna panchina trovata" | Il nome del comune non corrisponde a quello su OSM: controllalo su openstreetmap.org |
+| L'import fallisce con "Nessuna panchina trovata" | Il riquadro (bbox) non cade dentro la regione Geofabrik scelta |
 
 ## Provarla sul computer (facoltativo, serve Node 20)
 
@@ -122,6 +140,7 @@ npm run dev
 ## Struttura
 
 ```
+cities.json                elenco delle città (usato dall'app e dall'import)
 index.html                 scheletro della pagina
 src/main.js                interfaccia e flusso di segnalazione
 src/map.js                 mappa MapLibre e livelli
@@ -130,6 +149,6 @@ src/api.js                 chiamate a Supabase
 src/styles.css             stile
 public/                    icone, manifest e service worker (installabilità)
 supabase/schema.sql        tabelle, regole di accesso, controlli antifrode, storage
-scripts/import-osm.mjs     import da Overpass
-.github/workflows/         import automatico notturno
+scripts/import-osm.mjs     caricamento panchine su Supabase
+.github/workflows/         import automatico settimanale
 ```

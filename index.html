@@ -15,6 +15,7 @@
 <body>
   <header>
     <div class="plaque"><div>Sosta <small>Panchine pubbliche</small></div></div>
+    <label class="city"><span class="sr">Città</span><select id="city" aria-label="Città"></select></label>
     <div class="tabs" role="group" aria-label="Vista">
       <button id="tMap" aria-pressed="true" data-act="tab-map">Mappa</button>
       <button id="tList" aria-pressed="false" data-act="tab-list">Segnalazioni<span class="n" id="nPend" hidden>0</span></button>
@@ -25,10 +26,16 @@
       <div id="map"></div>
       <div class="hint-zoom" id="zoomHint">Avvicinati per vedere le panchine</div>
       <div class="sheet" id="sheet"></div>
-      <button class="fab" data-act="report">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-        Segnala una panchina
-      </button>
+      <div class="actions">
+        <button class="near" data-act="nearest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
+          <span>Più vicina</span>
+        </button>
+        <button class="fab" data-act="report">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+          Segnala<span class="long">&nbsp;una panchina</span>
+        </button>
+      </div>
       <div id="place">
         <svg class="pin" viewBox="0 0 34 46" aria-hidden="true"><path d="M17 45C17 45 3 27 3 16a14 14 0 0 1 28 0c0 11-14 29-14 29z" fill="#f2a900" stroke="#14211c" stroke-width="2"/><circle cx="17" cy="16" r="5" fill="#14211c"/></svg>
         <div class="bar">

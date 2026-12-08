@@ -1,0 +1,6 @@
+[
+  { "id": "paris",   "name": "Parigi",  "region": "europe/france/ile-de-france", "bbox": [2.224, 48.815, 2.470, 48.903] },
+  { "id": "roma",    "name": "Roma",    "region": "europe/italy/centro",         "bbox": [12.23, 41.65, 12.86, 42.15] },
+  { "id": "genova",  "name": "Genova",  "region": "europe/italy/nord-ovest",     "bbox": [8.66, 44.38, 9.11, 44.53] },
+  { "id": "mantova", "name": "Mantova", "region": "europe/italy/nord-ovest",     "bbox": [10.72, 45.11, 10.87, 45.20] }
+]

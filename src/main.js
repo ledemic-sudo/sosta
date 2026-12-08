@@ -2,10 +2,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import './styles.css';
 import {
   configured, sb, ensureSession, isModerator, moderatorLogin, logout,
-  benchesInBbox, nearestBench, listReports, sendReport, moderate, photoUrl,
+  benchesInBbox, nearestBench, nearestBenchFar, listReports, sendReport, moderate, photoUrl,
 } from './api.js';
 import { createMap, MIN_BENCH_ZOOM } from './map.js';
 import { Camera, getFix, haversine, maxGap } from './capture.js';
+import CITIES from '../cities.json';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,26 +15,91 @@ const STATUS = { verifica: 'In verifica', verificata: 'Verificata', scartata: 'S
 const DUP_RADIUS = 12;
 
 let user = null, mod = false, reports = [], F = null, map = null;
+let lastFix = null; // ultima posizione nota { lon, lat, acc, at }
 const cam = new Camera();
+const NEAR_MAX_M = 3000;
 
-if (!configured) {
-  document.body.innerHTML = `<div class="setup"><h2>Manca la configurazione</h2>
-    <p>Imposta le variabili <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code>
-    (in un file <code>.env</code> o nelle impostazioni di Vercel) e ripubblica. Istruzioni nel README.</p></div>`;
-} else {
-  init();
+/* ---------------- città ---------------- */
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* niente */ } },
+};
+const cityById = id => CITIES.find(c => c.id === id);
+const cityAt = ([lon, lat]) => CITIES.find(c => lon >= c.bbox[0] && lat >= c.bbox[1] && lon <= c.bbox[2] && lat <= c.bbox[3]);
+let currentCity = cityById(store.get('sosta-city')) || cityById(import.meta.env.VITE_DEFAULT_CITY) || CITIES[0];
+
+function setupCitySelect() {
+  const sel = $('#city');
+  sel.innerHTML = CITIES.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  sel.value = currentCity.id;
+  sel.addEventListener('change', () => {
+    currentCity = cityById(sel.value);
+    store.set('sosta-city', currentCity.id);
+    sheet(null);
+    map.clearRoute();
+    map.fitBbox(currentCity.bbox);
+  });
+  // Se l'utente sposta la mappa in un'altra città, il menu si aggiorna da solo.
+  map.onMoveEnd(() => {
+    const c = cityAt(map.center());
+    if (c && c.id !== currentCity.id) {
+      currentCity = c;
+      sel.value = c.id;
+      store.set('sosta-city', c.id);
+    }
+  });
+}
+
+/* ---------------- navigazione esterna ---------------- */
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document);
+const googleNav = (lat, lon) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=walking`;
+const appleNav = (lat, lon) => `https://maps.apple.com/?daddr=${lat},${lon}&dirflg=w`;
+const navLinks = (lat, lon) => isApple
+  ? `<a class="btn pri" href="${appleNav(lat, lon)}" target="_blank" rel="noopener">Portami qui</a>
+     <a class="btn" href="${googleNav(lat, lon)}" target="_blank" rel="noopener">Google Maps</a>`
+  : `<a class="btn pri" href="${googleNav(lat, lon)}" target="_blank" rel="noopener">Portami qui</a>`;
+const fmtDist = m => (m < 1000 ? `${Math.round(m / 5) * 5} m` : `${(m / 1000).toFixed(1).replace('.', ',')} km`);
+const walkMin = m => Math.max(1, Math.round((m * 1.3) / 80)); // ~4,8 km/h, percorso ~30% più lungo della linea d'aria
+const freshFix = () => (lastFix && Date.now() - lastFix.at < 5 * 60e3 ? lastFix : null);
+
+async function nearest(btn) {
+  const label = btn.querySelector('span');
+  btn.disabled = true;
+  label.textContent = 'Cerco…';
+  try {
+    const fix = await getFix({ timeout: 10000, good: 25, maxAcc: 150 });
+    lastFix = { ...fix, at: Date.now() };
+    map.showMe(fix.lon, fix.lat);
+    const b = await nearestBenchFar(fix.lon, fix.lat, NEAR_MAX_M);
+    if (!b) {
+      map.clearRoute();
+      map.flyTo(fix.lon, fix.lat, 16);
+      toast(`Nessuna panchina entro ${NEAR_MAX_M / 1000} km da te`);
+      return;
+    }
+    map.rememberBench(b);
+    map.showRoute([fix.lon, fix.lat], [b.lon, b.lat]);
+    benchSheet(b, { nearest: true });
+  } catch (e) {
+    toast(e.message || 'Ricerca non riuscita');
+  } finally {
+    btn.disabled = false;
+    label.textContent = 'Più vicina';
+  }
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
 
 async function init() {
   map = createMap($('#map'), {
+    bbox: currentCity.bbox,
     loadBenches: benchesInBbox,
     onBench: benchSheet,
     onReport: r => r && repSheet(r),
-    onEmpty: () => sheet(null),
+    onEmpty: () => { sheet(null); map.clearRoute(); },
     onZoom: z => { $('#zoomHint').hidden = z >= MIN_BENCH_ZOOM; },
   });
+  setupCitySelect();
   try {
     user = await ensureSession();
     mod = await isModerator();
@@ -115,12 +181,18 @@ function sheet(html) {
   if (html) fillPhotos(s);
 }
 
-function benchSheet(b) {
+function benchSheet(b, { nearest = false } = {}) {
   if (!b) return;
   const kv = (k, v) => (v != null && v !== '' ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
-  sheet(`<h3>Panchina</h3><dl class="kv">
+  const fix = freshFix();
+  const d = fix ? haversine([fix.lon, fix.lat], [b.lon, b.lat]) : null;
+  if (!nearest) { if (fix) map.showRoute([fix.lon, fix.lat], [b.lon, b.lat]); else map.showRoute(null, [b.lon, b.lat]); }
+  sheet(`<h3>${nearest ? 'La panchina più vicina' : 'Panchina'}</h3>
+    ${d != null ? `<div class="dist">${fmtDist(d)} · circa ${walkMin(d)} min a piedi</div>` : ''}
+    <dl class="kv">
     ${kv('Schienale', b.backrest)}${kv('Posti', b.seats)}${kv('Materiale', b.material)}${kv('Coperta', b.covered)}
     <dt>Fonte</dt><dd><a href="https://www.openstreetmap.org/${b.id[0] === 'w' ? 'way' : 'node'}/${b.id.slice(1)}" target="_blank" rel="noopener">OpenStreetMap</a></dd></dl>
+    <div class="row">${navLinks(b.lat, b.lon)}</div>
     <div class="row"><button class="btn amb" data-act="problem" data-k="rotta">È danneggiata</button>
     <button class="btn" data-act="problem" data-k="rimossa">Non c’è più</button>
     <button class="btn" data-act="problem" data-k="conferma">C’è ancora</button></div>`);
@@ -132,7 +204,8 @@ function repSheet(r) {
   sheet(`<div class="rep flat">${thumb(r)}<div><span class="tag t-${r.status}">${STATUS[r.status]}</span>
     <h3>${TYPES[r.type]}</h3><div class="hint tight">${when(r.created_at)} · GPS ±${Math.round(r.accuracy)} m</div></div></div>
     ${r.attrs ? `<dl class="kv"><dt>Schienale</dt><dd>${esc(a.backrest)}</dd><dt>Posti</dt><dd>${esc(a.seats)}</dd><dt>Materiale</dt><dd>${esc(a.material)}</dd><dt>All’ombra</dt><dd>${esc(a.shade)}</dd></dl>` : ''}
-    ${r.note ? `<p>${esc(r.note)}</p>` : ''}`);
+    ${r.note ? `<p>${esc(r.note)}</p>` : ''}
+    ${r.status === 'verificata' && r.type !== 'rimossa' ? `<div class="row">${navLinks(r.lat, r.lon)}</div>` : ''}`);
 }
 
 /* ---------------- flusso di segnalazione ---------------- */
@@ -180,6 +253,7 @@ async function photoOk(btn) {
   btn.textContent = 'Attendo il GPS…';
   try {
     F.gps = await F.fixP;
+    lastFix = { ...F.gps, at: Date.now() };
   } catch (e) {
     modal(`<h2>Posizione non disponibile</h2><p>${esc(e.message)}</p><div class="row"><button class="btn pri" data-act="restart">Riprova</button></div>`);
     return;
@@ -211,7 +285,7 @@ function enterPlace() {
   map.showAccuracy(F.gps.lon, F.gps.lat, F.gps.acc);
   map.onMove(placeCheck);
   $('#place').classList.add('on');
-  $('.fab').hidden = true;
+  $('.actions').hidden = true;
   placeCheck();
 }
 
@@ -220,7 +294,7 @@ function exitPlace() {
   map.setPlacing(false);
   map.clearAccuracy();
   $('#place').classList.remove('on');
-  $('.fab').hidden = false;
+  $('.actions').hidden = false;
 }
 
 async function pinOk(btn) {
@@ -285,6 +359,7 @@ document.addEventListener('click', async e => {
   if (!t) return;
   const a = t.dataset.act;
   if (a === 'report') start('nuova');
+  else if (a === 'nearest') nearest(t);
   else if (a === 'problem') start(t.dataset.k, sheet.bench);
   else if (a === 'shoot') shoot();
   else if (a === 'reshoot' || a === 'restart') photoStep();
@@ -296,7 +371,7 @@ document.addEventListener('click', async e => {
   else if (a === 'chip') { F.attrs[t.dataset.k] = t.dataset.v; for (const b of t.parentNode.children) b.setAttribute('aria-pressed', b === t); }
   else if (a === 'send') send(t);
   else if (a === 'close') { closeModal(); F = null; }
-  else if (a === 'sheet-x') sheet(null);
+  else if (a === 'sheet-x') { sheet(null); map.clearRoute(); }
   else if (a === 'tab-map' || a === 'tab-list') showTab(a === 'tab-list');
   else if (a === 'goto') {
     const r = reports.find(x => x.id === t.dataset.id);
@@ -335,4 +410,13 @@ function toast(text) {
   el.style.display = 'block';
   clearTimeout(tt);
   tt = setTimeout(() => { el.style.display = 'none'; }, 3200);
+}
+
+/* ---------------- avvio (in fondo: tutte le costanti sono già definite) ---------------- */
+if (!configured) {
+  document.body.innerHTML = `<div class="setup"><h2>Manca la configurazione</h2>
+    <p>Imposta le variabili <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_ANON_KEY</code>
+    (in un file <code>.env</code> o nelle impostazioni di Vercel) e ripubblica. Istruzioni nel README.</p></div>`;
+} else {
+  init();
 }

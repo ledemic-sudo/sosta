@@ -14,7 +14,7 @@ export function haversine([lon1, lat1], [lon2, lat2]) {
  * Ascolta il GPS finché la precisione è buona (≤15 m) o scade il tempo,
  * e restituisce la lettura migliore. onUpdate riceve la precisione corrente.
  */
-export function getFix({ timeout = 20000, good = 15, onUpdate } = {}) {
+export function getFix({ timeout = 20000, good = 15, maxAcc = MAX_ACCURACY, onUpdate } = {}) {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject(new Error('Questo dispositivo non ha il GPS'));
     let best = null;
@@ -22,7 +22,7 @@ export function getFix({ timeout = 20000, good = 15, onUpdate } = {}) {
       navigator.geolocation.clearWatch(id);
       clearTimeout(timer);
       if (!best) reject(new Error('Posizione non disponibile: controlla che il GPS sia attivo'));
-      else if (best.acc > MAX_ACCURACY) reject(new Error(`Segnale GPS troppo debole (±${Math.round(best.acc)} m). Spostati all'aperto e riprova.`));
+      else if (best.acc > maxAcc) reject(new Error(`Segnale GPS troppo debole (±${Math.round(best.acc)} m). Spostati all'aperto e riprova.`));
       else resolve(best);
     };
     const id = navigator.geolocation.watchPosition(
