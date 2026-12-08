@@ -1,49 +1,59 @@
 name: Importa panchine da OSM
 
-# Scarica l'estratto OpenStreetMap della regione da Geofabrik, tiene solo le
-# panchine dentro il riquadro della città e le carica su Supabase.
+# Per ogni città di cities.json: scarica l'estratto OpenStreetMap della sua
+# regione da Geofabrik (una volta sola per regione), tiene le panchine dentro
+# il riquadro della città e le carica su Supabase.
 
 on:
   workflow_dispatch:
     inputs:
-      region:
-        description: 'Regione Geofabrik (es. europe/france/ile-de-france, europe/italy/centro)'
-        default: 'europe/france/ile-de-france'
-      bbox:
-        description: 'Riquadro della città: ovest,sud,est,nord (Parigi: 2.224,48.815,2.470,48.903 — Roma: 12.34,41.79,12.62,41.99)'
-        default: '2.224,48.815,2.470,48.903'
       city:
-        description: 'Codice città nel database (minuscolo, es. paris, roma)'
-        default: 'paris'
+        description: 'Solo questa città (id in cities.json, es. roma). Vuoto = tutte'
+        required: false
+        default: ''
   schedule:
     - cron: '17 3 * * 1' # ogni lunedì alle 3:17 UTC
 
 jobs:
   import:
     runs-on: ubuntu-latest
-    env:
-      REGION: ${{ inputs.region || 'europe/france/ile-de-france' }}
-      BBOX: ${{ inputs.bbox || '2.224,48.815,2.470,48.903' }}
-      CITY: ${{ inputs.city || 'paris' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Installa osmium
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-      - name: Scarica l'estratto OSM da Geofabrik
-        run: curl -fSL --retry 5 --retry-delay 30 -o region.osm.pbf "https://download.geofabrik.de/${REGION}-latest.osm.pbf"
-      - name: Filtra le panchine
-        run: |
-          osmium extract -b "$BBOX" region.osm.pbf -o area.osm.pbf -O
-          osmium tags-filter area.osm.pbf nwr/amenity=bench -o benches.osm.pbf -O
-          osmium export benches.osm.pbf -f geojsonseq --add-unique-id=type_id -o benches.geojsonseq -O
-          echo "Righe esportate: $(wc -l < benches.geojsonseq)"
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool jq
       - run: npm install
-      - name: Carica su Supabase
-        run: node scripts/import-osm.mjs
+      - name: Importa le città
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          BENCHES_FILE: benches.geojsonseq
+          ONLY: ${{ inputs.city || '' }}
+        run: |
+          set -uo pipefail
+          rm -f failed.txt
+          jq -r '.[] | [.region, .id, (.bbox | map(tostring) | join(","))] | @tsv' cities.json | sort |
+          while IFS=$'\t' read -r region id bbox; do
+            if [ -n "$ONLY" ] && [ "$ONLY" != "$id" ]; then continue; fi
+            echo "::group::$id ($region)"
+            if [ ! -f "region-${region//\//_}.osm.pbf" ]; then
+              rm -f region-*.osm.pbf
+              curl -fSL --retry 5 --retry-delay 30 -o "region-${region//\//_}.osm.pbf" \
+                "https://download.geofabrik.de/${region}-latest.osm.pbf" || { echo "$id" >> failed.txt; echo "::endgroup::"; continue; }
+            fi
+            if osmium extract -b "$bbox" "region-${region//\//_}.osm.pbf" -o area.osm.pbf -O \
+              && osmium tags-filter area.osm.pbf nwr/amenity=bench -o benches.osm.pbf -O \
+              && osmium export benches.osm.pbf -f geojsonseq --add-unique-id=type_id -o benches.geojsonseq -O \
+              && CITY="$id" BENCHES_FILE=benches.geojsonseq node scripts/import-osm.mjs; then
+              echo "✓ $id importata"
+            else
+              echo "$id" >> failed.txt
+            fi
+            echo "::endgroup::"
+          done
+          if [ -f failed.txt ]; then
+            echo "::error::Import non riuscito per: $(tr '\n' ' ' < failed.txt)"
+            exit 1
+          fi
