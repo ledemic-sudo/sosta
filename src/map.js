@@ -82,10 +82,13 @@ export function createMap(el, { center, zoom, lang, loadBenches, onBench, onRepo
     map.addLayer({
       id: 'reports', type: 'circle', source: 'reports',
       paint: {
+        // in attesa: ambra (rosso se è un problema) · nuove panchine verificate: colore del loro stato
         'circle-color': ['case',
-          ['in', ['get', 'type'], ['literal', ['rotta', 'rimossa']]], '#d6402b',
-          ['==', ['get', 'status'], 'verificata'], '#2f8a55',
-          '#f2a900'],
+          ['==', ['get', 'status'], 'verifica'],
+          ['case', ['in', ['get', 'type'], ['literal', ['rotta', 'rimossa']]], '#d6402b', '#f2a900'],
+          ['==', ['get', 'state'], 'rotta'], '#e07b00',
+          ['==', ['get', 'state'], 'rimossa'], '#8f9893',
+          '#2f8a55'],
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 4, 18, 10],
         'circle-stroke-color': '#14211c', 'circle-stroke-width': 1.5,
       },
@@ -127,7 +130,7 @@ export function createMap(el, { center, zoom, lang, loadBenches, onBench, onRepo
   function setReports(list) {
     reports = new Map(list.map(r => [r.id, r]));
     if (!ready) { pendingReports = list; return; }
-    map.getSource('reports').setData(fc(list.map(r => point(r.lon, r.lat, { id: r.id, type: r.type, status: r.status }))));
+    map.getSource('reports').setData(fc(list.map(r => point(r.lon, r.lat, { id: r.id, type: r.type, status: r.status, state: r.state || '' }))));
   }
 
   return {
