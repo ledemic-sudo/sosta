@@ -166,3 +166,6 @@ input[type="email"] { flex: 1 1 200px; min-height: 44px; }
 .cam canvas.edit { width: 100%; height: 100%; object-fit: contain; display: block; }
 .cam canvas.brushing { touch-action: none; cursor: crosshair; outline: 3px solid var(--amber); outline-offset: -3px; }
 #brushBtn[aria-pressed="true"] { background: var(--amber); color: #14211c; border-color: transparent; }
+.state { display: inline-block; font-weight: 600; font-size: 14px; padding: 3px 10px; border-radius: 999px; margin: 2px 0 6px; }
+.state-rotta { background: #e07b0026; color: light-dark(#8a4a00, #f0a95a); }
+.state-rimossa { background: #8f989333; color: var(--mute); }
