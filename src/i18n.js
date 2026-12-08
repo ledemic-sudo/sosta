@@ -3,6 +3,10 @@
 
 const DICT = {
   it: {
+    'state.rotta': 'Segnalata come danneggiata', 'state.rimossa': 'Non risulta più presente',
+    'act.repaired': 'È stata riparata', 'act.back': 'C’è di nuovo', 'act.backDamaged': 'C’è di nuovo, ma danneggiata',
+    'status.merged': 'Ora in OpenStreetMap',
+    'attr.sourceReport': 'Segnalazione verificata',
     'photo.frameHint': 'Inquadra solo la panchina dentro la cornice: evita persone e targhe.',
     'photo.checkHint': 'Controlla la foto e sfoca con il dito targhe o persone ancora visibili.',
     'blur.searching': 'Cerco volti da sfocare…', 'blur.found': 'Volti sfocati automaticamente: {n}.',
@@ -66,6 +70,10 @@ const DICT = {
     'db.photo': 'Foto non valida', 'db.mod': 'Solo i moderatori possono farlo',
   },
   fr: {
+    'state.rotta': 'Signalé comme endommagé', 'state.rimossa': 'N’est plus présent',
+    'act.repaired': 'Il a été réparé', 'act.back': 'Il est de retour', 'act.backDamaged': 'De retour, mais endommagé',
+    'status.merged': 'Désormais dans OpenStreetMap',
+    'attr.sourceReport': 'Signalement vérifié',
     'photo.frameHint': 'Cadrez seulement le banc dans le cadre : évitez les personnes et les plaques.',
     'photo.checkHint': 'Vérifiez la photo et floutez du doigt les plaques ou personnes encore visibles.',
     'blur.searching': 'Recherche de visages à flouter…', 'blur.found': 'Visages floutés automatiquement : {n}.',
@@ -129,6 +137,10 @@ const DICT = {
     'db.photo': 'Photo non valide', 'db.mod': 'Réservé aux modérateurs',
   },
   en: {
+    'state.rotta': 'Reported as damaged', 'state.rimossa': 'No longer there',
+    'act.repaired': 'It’s been repaired', 'act.back': 'It’s back', 'act.backDamaged': 'Back, but damaged',
+    'status.merged': 'Now in OpenStreetMap',
+    'attr.sourceReport': 'Verified report',
     'photo.frameHint': 'Frame only the bench inside the box: avoid people and number plates.',
     'photo.checkHint': 'Check the photo and blur any plates or people still visible with your finger.',
     'blur.searching': 'Looking for faces to blur…', 'blur.found': 'Faces blurred automatically: {n}.',
