@@ -9,8 +9,19 @@ const {
   OSM_AREA = 'Paris',
   OSM_ADMIN_LEVEL = '8',
   CITY = 'paris',
-  OVERPASS_URL = 'https://overpass-api.de/api/interpreter',
+  OVERPASS_URL,
 } = process.env;
+
+// Server Overpass pubblici, provati a turno se uno è saturo.
+const SERVERS = OVERPASS_URL
+  ? [OVERPASS_URL]
+  : [
+      'https://overpass-api.de/api/interpreter',
+      'https://overpass.private.coffee/api/interpreter',
+      'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      'https://overpass.kumi.systems/api/interpreter',
+    ];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
   console.error('Mancano SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY');
@@ -22,17 +33,36 @@ area["boundary"="administrative"]["admin_level"="${OSM_ADMIN_LEVEL}"]["name"="${
 (node["amenity"="bench"](area.a);way["amenity"="bench"](area.a););
 out center tags;`;
 
-console.log(`Scarico le panchine di "${OSM_AREA}" da Overpass…`);
-const res = await fetch(OVERPASS_URL, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Sosta bench importer (github.com)' },
-  body: 'data=' + encodeURIComponent(query),
-});
-if (!res.ok) {
-  console.error('Overpass ha risposto', res.status, await res.text());
+// Fino a 8 tentativi, alternando i server, con attesa crescente (15 s, 30 s, 60 s… max 5 min).
+async function overpass() {
+  let wait = 15000;
+  for (let attempt = 1; attempt <= 8; attempt++) {
+    const url = SERVERS[(attempt - 1) % SERVERS.length];
+    console.log(`Tentativo ${attempt}: ${new URL(url).host}`);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'Sosta bench importer (github.com)' },
+        body: 'data=' + encodeURIComponent(query),
+        signal: AbortSignal.timeout(330000),
+      });
+      if (res.ok) return await res.json();
+      console.warn(`  risposta ${res.status}: ${(await res.text()).split('\n').find(l => l.trim()) || ''}`);
+    } catch (e) {
+      console.warn(`  errore di rete: ${e.message}`);
+    }
+    if (attempt < 8) {
+      console.log(`  riprovo tra ${wait / 1000} s…`);
+      await sleep(wait);
+      wait = Math.min(wait * 2, 300000);
+    }
+  }
+  console.error('Tutti i server Overpass sono occupati. Riprova più tardi.');
   process.exit(1);
 }
-const { elements = [] } = await res.json();
+
+console.log(`Scarico le panchine di "${OSM_AREA}" da Overpass…`);
+const { elements = [] } = await overpass();
 if (!elements.length) {
   console.error('Nessuna panchina trovata: controlla OSM_AREA e OSM_ADMIN_LEVEL. Non cancello nulla.');
   process.exit(1);
