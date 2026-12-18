@@ -22,6 +22,7 @@ const NAV_LABELS = {
   it: { 'NavigationControl.ResetBearing': 'Orienta la mappa a nord', 'NavigationControl.ZoomIn': 'Avvicina', 'NavigationControl.ZoomOut': 'Allontana' },
   fr: { 'NavigationControl.ResetBearing': 'Orienter la carte vers le nord', 'NavigationControl.ZoomIn': 'Zoomer', 'NavigationControl.ZoomOut': 'Dézoomer' },
   en: { 'NavigationControl.ResetBearing': 'Point the map north', 'NavigationControl.ZoomIn': 'Zoom in', 'NavigationControl.ZoomOut': 'Zoom out' },
+  de: { 'NavigationControl.ResetBearing': 'Karte nach Norden ausrichten', 'NavigationControl.ZoomIn': 'Vergrößern', 'NavigationControl.ZoomOut': 'Verkleinern' },
 };
 
 // Pulsante "centra su di me" nello stesso stile dei controlli di MapLibre.
