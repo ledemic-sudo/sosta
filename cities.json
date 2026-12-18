@@ -1,22 +1,7 @@
 [
-  {
-    "id": "paris", "names": { "it": "Parigi", "fr": "Paris", "en": "Paris" },
-    "region": "europe/france/ile-de-france",
-    "bbox": [2.224, 48.815, 2.470, 48.903], "center": [2.3470, 48.8575], "zoom": 15
-  },
-  {
-    "id": "roma", "names": { "it": "Roma", "fr": "Rome", "en": "Rome" },
-    "region": "europe/italy/centro",
-    "bbox": [12.23, 41.65, 12.86, 42.15], "center": [12.4823, 41.8962], "zoom": 15
-  },
-  {
-    "id": "genova", "names": { "it": "Genova", "fr": "Gênes", "en": "Genoa" },
-    "region": "europe/italy/nord-ovest",
-    "bbox": [8.66, 44.38, 9.11, 44.53], "center": [8.9340, 44.4073], "zoom": 15
-  },
-  {
-    "id": "mantova", "names": { "it": "Mantova", "fr": "Mantoue", "en": "Mantua" },
-    "region": "europe/italy/nord-ovest",
-    "bbox": [10.72, 45.11, 10.87, 45.20], "center": [10.7979, 45.1601], "zoom": 15
-  }
+  {"id": "paris", "names": {"it": "Parigi", "fr": "Paris", "en": "Paris", "de": "Paris"}, "region": "europe/france/ile-de-france", "bbox": [2.224, 48.815, 2.47, 48.903], "center": [2.347, 48.8575], "zoom": 15},
+  {"id": "roma", "names": {"it": "Roma", "fr": "Rome", "en": "Rome", "de": "Rom"}, "region": "europe/italy/centro", "bbox": [12.23, 41.65, 12.86, 42.15], "center": [12.4823, 41.8962], "zoom": 15},
+  {"id": "genova", "names": {"it": "Genova", "fr": "Gênes", "en": "Genoa", "de": "Genua"}, "region": "europe/italy/nord-ovest", "bbox": [8.66, 44.38, 9.11, 44.53], "center": [8.934, 44.4073], "zoom": 15},
+  {"id": "mantova", "names": {"it": "Mantova", "fr": "Mantoue", "en": "Mantua", "de": "Mantua"}, "region": "europe/italy/nord-ovest", "bbox": [10.72, 45.11, 10.87, 45.2], "center": [10.7979, 45.1601], "zoom": 15},
+  {"id": "muenchen", "names": {"it": "Monaco di Baviera", "fr": "Munich", "en": "Munich", "de": "München"}, "region": "europe/germany/bayern/oberbayern", "bbox": [11.36, 48.06, 11.72, 48.25], "center": [11.5755, 48.1374], "zoom": 15}
 ]
