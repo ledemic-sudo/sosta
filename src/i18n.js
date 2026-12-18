@@ -1,8 +1,10 @@
-// Traduzioni: italiano, francese, inglese.
+// Traduzioni: italiano, francese, inglese, tedesco.
 // La lingua si sceglie dalle preferenze del telefono/browser; se nessuna è disponibile, inglese.
 
 const DICT = {
   it: {
+    'db.invalid': 'Questa panchina non può ancora ricevere segnalazioni',
+    'attr.armrest': 'Braccioli',
     'attr.dividers': 'Divisori tra i posti',
     'state.rotta': 'Segnalata come danneggiata', 'state.rimossa': 'Non risulta più presente',
     'act.repaired': 'È stata riparata', 'act.back': 'C’è di nuovo', 'act.backDamaged': 'C’è di nuovo, ma danneggiata',
@@ -71,6 +73,8 @@ const DICT = {
     'db.photo': 'Foto non valida', 'db.mod': 'Solo i moderatori possono farlo',
   },
   fr: {
+    'db.invalid': 'Ce banc ne peut pas encore recevoir de signalements',
+    'attr.armrest': 'Accoudoirs',
     'attr.dividers': 'Séparateurs entre les places',
     'state.rotta': 'Signalé comme endommagé', 'state.rimossa': 'N’est plus présent',
     'act.repaired': 'Il a été réparé', 'act.back': 'Il est de retour', 'act.backDamaged': 'De retour, mais endommagé',
@@ -139,6 +143,8 @@ const DICT = {
     'db.photo': 'Photo non valide', 'db.mod': 'Réservé aux modérateurs',
   },
   en: {
+    'db.invalid': 'This bench can’t receive reports yet',
+    'attr.armrest': 'Armrests',
     'attr.dividers': 'Dividers between seats',
     'state.rotta': 'Reported as damaged', 'state.rimossa': 'No longer there',
     'act.repaired': 'It’s been repaired', 'act.back': 'It’s back', 'act.backDamaged': 'Back, but damaged',
@@ -206,6 +212,74 @@ const DICT = {
     'db.limit': 'You’ve reached the limit of 20 reports per day', 'db.auth': 'Sign-in required: reload the page',
     'db.photo': 'Invalid photo', 'db.mod': 'Moderators only',
   },
+  de: {
+    'db.invalid': 'Für diese Bank können noch keine Meldungen abgegeben werden',
+    'attr.armrest': 'Armlehnen', 'attr.dividers': 'Trennbügel zwischen den Plätzen',
+    'state.rotta': 'Als beschädigt gemeldet', 'state.rimossa': 'Nicht mehr vorhanden',
+    'act.repaired': 'Wurde repariert', 'act.back': 'Ist wieder da', 'act.backDamaged': 'Wieder da, aber beschädigt',
+    'status.merged': 'Jetzt in OpenStreetMap', 'attr.sourceReport': 'Geprüfte Meldung',
+    'photo.frameHint': 'Nur die Bank im Rahmen fotografieren: keine Personen und Kennzeichen.',
+    'photo.checkHint': 'Prüfe das Foto und verwische mit dem Finger noch sichtbare Kennzeichen oder Personen.',
+    'blur.searching': 'Suche Gesichter zum Verpixeln…', 'blur.found': 'Automatisch verpixelte Gesichter: {n}.',
+    'blur.none': 'Keine Gesichter gefunden.', 'blur.unavailable': 'Automatisches Verpixeln nicht verfügbar.',
+    'blur.brush': 'Mit dem Finger verpixeln', 'blur.brushOn': 'Fahre mit dem Finger über Kennzeichen, Personen oder Schriften, die verborgen werden sollen.',
+    'blur.undo': 'Rückgängig',
+    'panel.approveDel': 'Freigeben und Foto löschen', 'panel.delPhoto': 'Foto löschen', 'photo.deleted': 'Foto gelöscht',
+    'photo.delDone': 'Foto gelöscht', 'mod.fail': 'Aktion fehlgeschlagen',
+    'app.title': 'Sosta · Bänke', 'app.subtitle': 'Öffentliche Bänke',
+    'tab.map': 'Karte', 'tab.reports': 'Meldungen', 'city.label': 'Stadt', 'view.label': 'Ansicht',
+    'zoom.hint': 'Hineinzoomen, um die Bänke zu sehen',
+    'btn.nearest': 'Nächste', 'btn.searching': 'Suche…', 'btn.report': 'Melden', 'btn.reportLong': 'eine Bank',
+    'place.title': 'Setze die Markierung auf die Bank', 'place.ok': 'Position bestätigen', 'place.cancel': 'Abbrechen',
+    'place.msg': 'GPS ±{acc} m · Markierung {d} m entfernt:', 'place.good': 'ok', 'place.far': 'zu weit (max. {max} m)',
+    'me.here': 'Du bist hier', 'locate': 'Meinen Standort zeigen', 'close': 'Schließen',
+    'type.nuova': 'Neue Bank', 'type.conferma': 'Bank bestätigt', 'type.rotta': 'Beschädigt', 'type.rimossa': 'Nicht mehr da',
+    'status.verifica': 'In Prüfung', 'status.verificata': 'Geprüft', 'status.scartata': 'Abgelehnt',
+    'time.now': 'gerade eben', 'time.min': 'vor {n} Min.', 'time.h': 'vor {n} Std.',
+    'panel.mod': 'Moderation', 'panel.mine': 'Deine Meldungen',
+    'panel.modHint': 'Prüfe Foto und Position: Nur freigegebene Meldungen werden für alle sichtbar.',
+    'panel.hint': 'Jede Meldung wird geprüft, bevor sie auf der öffentlichen Karte erscheint.',
+    'panel.toReview': 'Zu prüfen', 'panel.verified': 'Geprüft',
+    'panel.meta': '{when} · GPS ±{acc} m · Abweichung {gap} m',
+    'panel.show': 'Anzeigen', 'panel.approve': 'Freigeben', 'panel.reject': 'Ablehnen', 'panel.empty': 'Noch keine Meldungen.',
+    'login.q': 'Bist du Moderator? Anmelden', 'login.ph': 'deine E-Mail', 'login.send': 'Link senden',
+    'login.sent': 'Schau in dein Postfach: Wir haben dir einen Link geschickt', 'login.as': 'Angemeldet als {email}',
+    'login.modTag': '(Moderator)', 'logout': 'Abmelden', 'credits': 'Bankdaten ©',
+    'photo.alt': 'Foto der Meldung',
+    'bench.title': 'Bank', 'bench.nearest': 'Die nächste Bank', 'bench.dist': '{d} · etwa {min} Min. zu Fuß',
+    'attr.backrest': 'Rückenlehne', 'attr.seats': 'Plätze', 'attr.material': 'Material', 'attr.covered': 'Überdacht',
+    'attr.shade': 'Im Schatten', 'attr.source': 'Quelle',
+    'val.yes': 'ja', 'val.no': 'nein', 'val.partial': 'teilweise',
+    'mat.wood': 'Holz', 'mat.metal': 'Metall', 'mat.stone': 'Stein', 'mat.concrete': 'Beton', 'mat.plastic': 'Kunststoff', 'mat.other': 'anderes',
+    'nav.go': 'Hinführen',
+    'act.damaged': 'Ist beschädigt', 'act.gone': 'Ist nicht mehr da', 'act.still': 'Ist noch da',
+    'near.none': 'Keine Bank im Umkreis von {km} km', 'near.fail': 'Suche fehlgeschlagen',
+    'auth.fail': 'Anmeldung fehlgeschlagen: Seite neu laden',
+    'step': 'Schritt {i} von {n}',
+    'photo.titleBench': 'Fotografiere die Bank', 'photo.titleNew': 'Mach ein Foto von der Bank', 'photo.taken': 'Aufgenommenes Foto',
+    'gps.searching': 'Suche deinen Standort…', 'gps.found': 'Standort gefunden, Genauigkeit ±{acc} m',
+    'btn.shoot': 'Aufnehmen', 'btn.next': 'Weiter', 'btn.retake': 'Neu aufnehmen', 'btn.waitGps': 'Warte auf GPS…', 'btn.retry': 'Erneut versuchen',
+    'gps.unavailTitle': 'Standort nicht verfügbar',
+    'far.title': 'Du bist zu weit weg', 'far.body': 'Du bist etwa {d} m von der Bank entfernt. Geh näher heran und versuche es erneut.',
+    'dup.step': 'Dublettenprüfung', 'dup.title': 'In {d} m gibt es schon eine Bank. Ist es diese?',
+    'dup.yes': 'Ja, diese', 'dup.no': 'Nein, eine andere',
+    'det.confirm': 'Die Bank ist noch da: Dein Foto bestätigt, dass es sie gibt, und zeigt ihren Zustand.',
+    'det.damaged': 'Was ist kaputt?', 'det.gone': 'Was ist jetzt an ihrer Stelle?',
+    'note.label': 'Notiz (optional)', 'note.phDamaged': 'Z. B. gebrochene Latten, fehlende Armlehne', 'note.ph': 'Z. B. neben dem Brunnen',
+    'btn.send': 'Meldung senden', 'btn.sending': 'Wird gesendet…',
+    'sent': 'Meldung gesendet: Sie wird jetzt geprüft', 'send.fail': 'Senden fehlgeschlagen',
+    'setup.title': 'Konfiguration fehlt',
+    'setup.body': 'Setze VITE_SUPABASE_URL und VITE_SUPABASE_ANON_KEY (in .env oder bei Vercel) und veröffentliche neu.',
+    'err.noGeo': 'Dieses Gerät hat kein GPS',
+    'err.noFix': 'Standort nicht verfügbar: Prüfe, ob die Ortungsdienste aktiviert sind',
+    'err.weakGps': 'GPS-Signal zu schwach (±{acc} m). Geh ins Freie und versuche es erneut.',
+    'err.geoDenied': 'Die Standortberechtigung wird benötigt',
+    'err.noCamApi': 'Dieser Browser kann die Kamera nicht verwenden',
+    'err.camDenied': 'Die Kameraberechtigung wird benötigt',
+    'db.gps': 'GPS-Signal zu ungenau', 'db.far': 'Markierung zu weit von deinem Standort entfernt',
+    'db.limit': 'Du hast das Limit von 20 Meldungen pro Tag erreicht', 'db.auth': 'Anmeldung erforderlich: Seite neu laden',
+    'db.photo': 'Ungültiges Foto', 'db.mod': 'Nur für Moderatoren',
+  },
 };
 
 export const SUPPORTED = Object.keys(DICT);
@@ -220,7 +294,7 @@ function detect() {
 }
 
 export const lang = detect();
-const LOCALES = { it: 'it-IT', fr: 'fr-FR', en: 'en-GB' };
+const LOCALES = { it: 'it-IT', fr: 'fr-FR', en: 'en-GB', de: 'de-DE' };
 export const locale = LOCALES[lang];
 
 export function t(key, vars = {}) {
@@ -249,7 +323,7 @@ export const tv = v => (v == null ? v : VALUE_KEYS[String(v).toLowerCase()] ? t(
 // Errori: chiavi interne (es. "err.noFix") o messaggi del database in italiano
 const DB_ERRORS = [
   [/GPS troppo impreciso/, 'db.gps'], [/troppo lontano/, 'db.far'], [/limite di 20/, 'db.limit'],
-  [/Accesso richiesto/, 'db.auth'], [/Foto non valida/, 'db.photo'], [/Solo i moderatori|Si può modificare/, 'db.mod'],
+  [/Accesso richiesto/, 'db.auth'], [/Segnalazione non valida/, 'db.invalid'], [/Foto non valida/, 'db.photo'], [/Solo i moderatori|Si può modificare/, 'db.mod'],
 ];
 export function errText(e, fallbackKey) {
   const msg = e?.message || '';
