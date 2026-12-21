@@ -40,7 +40,7 @@ jobs:
             echo "::group::$id ($region)"
             if [ ! -f "region-${region//\//_}.osm.pbf" ]; then
               rm -f region-*.osm.pbf
-              curl -fSL --retry 5 --retry-delay 30 -o "region-${region//\//_}.osm.pbf" \
+              curl -fSL --retry 6 --retry-delay 60 --retry-all-errors --connect-timeout 30 -o "region-${region//\//_}.osm.pbf" \
                 "https://download.geofabrik.de/${region}-latest.osm.pbf" || { echo "$id" >> failed.txt; echo "::endgroup::"; continue; }
             fi
             if osmium extract -b "$bbox" "region-${region//\//_}.osm.pbf" -o area.osm.pbf -O \
